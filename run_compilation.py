@@ -6,7 +6,7 @@ from pathlib import Path
 
 from src.equations.compile import compile
 
-if __name__ == '__main__':
+def main():
 	parser = argparse.ArgumentParser()
 	parser.add_argument('--event')
 	parser.add_argument('--simple',action='store_true')
@@ -35,3 +35,6 @@ if __name__ == '__main__':
 	logger.setLevel('DEBUG')
 	
 	print(compile(args.event,function_dir,write_event,args.simple))
+
+if __name__ == '__main__':
+	main()

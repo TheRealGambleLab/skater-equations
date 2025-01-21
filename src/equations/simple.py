@@ -1,9 +1,6 @@
 ### SKaTER State Assemble ###
 # Assembles the solutions to SKaTER state equations
 
-### Initialize
-import re
-import argparse
 import numpy as np
 from pathlib import Path
 
