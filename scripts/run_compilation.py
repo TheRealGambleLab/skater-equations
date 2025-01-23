@@ -4,7 +4,7 @@ import argparse
 
 from pathlib import Path
 
-from src.equations.compile import compile
+from equations.compile import compile
 
 def main():
 	parser = argparse.ArgumentParser()
