@@ -433,6 +433,7 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 		file.write('\tc = np.nan\n')
 		file.write('\tfor i,n in enumerate(pos):\n')
 		file.write('\t\tif t != tau[n]:\n')
+		file.write('\t\t\tt = tau[n]\n')
 		out = ''
 		for i in n:
 			out += f'X{i[1:]}(G,v,critTau,t+offset,t+offset+label,VI,DR)+'
