@@ -93,7 +93,7 @@ def compile_simple(event:str,function_dir:Path)->bool:
 	cov:Callable[[np.ndarray,np.ndarray,np.ndarray,float,np.ndarray,np.ndarray,np.ndarray,float,float],np.ndarray] = mod.coverage
 
 	# Import junctional functions
-	jct:list[Callable[[float,np.ndarray,np.ndarray,float,float,np.ndarray,np.ndarray],np.ndarray]] = [getattr(mod,j) for j in n_jct]
+	jct:list[Callable[[np.ndarray,np.ndarray,np.ndarray,float,np.ndarray,np.ndarray,np.ndarray,float,float],np.ndarray]] = [getattr(mod,j) for j in n_jct]
 
 	# Compile function
 	chk = zeroCheck(v)
@@ -107,7 +107,7 @@ def compile_simple(event:str,function_dir:Path)->bool:
 	logger.debug('coverage')
 
 	for j,x in zip(n_jct,jct):
-		c = x(g,v,tau[critNT],tau[pos[0]],tau[pos[1]],vi,dr)
+		c = x(pos,tau,critNT,g,v,vi,dr,0.0,5.0)
 		logger.debug(f'{j}')
 
 	return True

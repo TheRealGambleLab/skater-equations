@@ -420,17 +420,25 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 	out = ''
 	for j in x:
 		out += f'X{j}(G,v,critTau,tau0,tau1,VI,DR)+'
-	file.write(f'\treturn {out[:-1]}\n')
+	file.write(f'\treturn {out[:-1]}\n\n')
 
 	# Write junctions
 	for j,n in stateID.junctions.items():
 		if j[0] != 'J': continue
 		file.write(tag)
-		file.write(f'def {j}(G,v,critTau,tau0,tau1,VI,DR):\n')
+		file.write(f'def {j}(pos,tau,critN,G,v,VI,DR,offset,label):\n')
+		file.write('\tcritTau = tau[critN]\n')
+		file.write('\tout = np.zeros(len(pos))\n')
+		file.write('\tt = np.nan\n')
+		file.write('\tc = np.nan\n')
+		file.write('\tfor i,n in enumerate(pos):\n')
+		file.write('\t\tif t != tau[n]:\n')
 		out = ''
 		for i in n:
-			out += f'X{i[1:]}(G,v,critTau,tau0,tau1,VI,DR)+'
-		file.write(f'\treturn {out[:-1]}\n')
+			out += f'X{i[1:]}(G,v,critTau,t+offset,t+offset+label,VI,DR)+'
+		file.write(f'\t\t\tc = {out[:-1]}\n')
+		file.write('\t\tout[i] = c\n')
+		file.write('\treturn out\n')
 
 	# Write coverage
 	file.write('\n'+tag)
