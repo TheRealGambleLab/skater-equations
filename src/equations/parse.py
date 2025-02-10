@@ -3,10 +3,11 @@ import networkx as nx
 import matplotlib.pyplot as plt
 
 from copy import deepcopy
+from typing import Generator
 from more_itertools import locate
 
 class StateID:
-	def __init__(self,ID,eventKey,covIntervals,int2jct,dr,V,pseudoEvents,pseudoExt,pseudoV):
+	def __init__(self,ID:str,eventKey:list[int],covIntervals:list[str],int2jct:dict[str,list[str]],dr:list[list[int]],V:list[list[int]],pseudoEvents:list[int],pseudoExt:list[int],pseudoV:list[tuple[int,int,int,str]]) -> None:
 		self.ID = ID #stateID
 		self.eventKey = eventKey #number to subevents conversion
 		self.dr = dr #connections by extension
@@ -29,7 +30,7 @@ class StateID:
 		nx.draw(newG, pos, cmap=plt.get_cmap('jet'), node_size = 500, with_labels=True)	#type: ignore
 		plt.show()
 	
-	def Vmatrix(self):
+	def Vmatrix(self) -> None:
 		# Generate lambda matrix from list
 		Mat = np.zeros((len(self.eventKey),len(self.eventKey)),dtype=int)
 		for y in self.Vlist:
@@ -43,7 +44,7 @@ class StateID:
 			Eye.append(list(x[np.nonzero(x)]))
 		self.Veye = Eye
 	
-	def pVmatrix(self):
+	def pVmatrix(self) -> None:
 		n_P = len(self.pseudoEvents)
 		self.pVeye = [[] for _ in range(n_P)] # list of lambda for each pseudo-event (Veye)
 		self.pMat = np.zeros((n_P,n_P),dtype=int) #matrix of pseudo-event to pseudo-event slicing
@@ -52,18 +53,18 @@ class StateID:
 			if x[3] == 's': # add splicing events to pMat
 				self.pMat[x[0]][x[1]] = x[2]
 	
-	def enterJump(self):
+	def enterJump(self) -> None:
 		# Prints descendents <- parents from splicing/clevage
 		Vmat_t = np.transpose(self.Vmat)
 		for i in range(0,len(self.eventKey)):
 			print(i,'<-',np.nonzero(Vmat_t[i])[0])
 	
-	def exitJump(self):
+	def exitJump(self) -> None:
 		# prints parent -> descendents from splicing/clevage
 		for i in range(0,len(self.eventKey)):
 			print(i, '->',np.nonzero(self.Vmat[i])[0] )
 	
-	def coverageCalc(self,critID,stateEvents,pseudoEvents):
+	def coverageCalc(self,critID:str,stateEvents:list[int],pseudoEvents:list[int]) -> None:
 		# Get index to convert tau to crit tau.
 		tauLocation = list(locate(critID, lambda x: (x == "T" or x == "C"))) 
 		self.tau2crit = {0: 0}
@@ -240,7 +241,7 @@ class StateID:
 
 
 class Subevent:
-	def __init__(self, start, stop, type, v, status = 'n'):
+	def __init__(self, start:int, stop:int, type:str, v:int, status:str = 'n'):
 		self.start = start # CritID coordinate for begining of event
 		self.stop = stop # CritID coordinate for end of event
 		self.type = type # Event type ("s" = splicing or "c" = cleavage)
@@ -248,14 +249,14 @@ class Subevent:
 		self.status = status # "n" = noneligable, "e" = eligable, "u" = used, "i" = invalid, "j" = invalid while noneligable, "p" = extending into eligable, "q" = extending into ineligable
 	
 	# Functions required for networkx operation
-	def __lt__(self, other):
+	def __lt__(self, other:"Subevent") -> bool:
 		return self.stop < other.stop or self.start < other.start
-	def __eq__(self, other):
+	def __eq__(self, other:"Subevent") -> bool:
 		return self.start == other.start and self.stop == other.stop and self.type == other.type
-	def __repr__(self):
+	def __repr__(self) -> str:
 		return "Subevent(" + str(self.start) + "," + str(self.stop) + "," + str(self.type) + "," + str(self.status) + ")"
 	# Check if states are mutually exclusive (conflicting i.e. overlapping)
-	def isConflicting(self, other):
+	def isConflicting(self, other:"Subevent") -> bool:
 		# The following are conflicting events:
 		# self.type == 'c' and other.type == 'c' # both are cleavage events
 		# self.start == other.start # share 5' end
@@ -267,18 +268,18 @@ class Subevent:
 		#return (self.type == 'c' and other.type == 'c') or ((self.start <= other.start <= self.stop) or (self.start <= other.stop <= self.stop) or (other.start < self.start < other.stop)) or (self.type == 'c' and (self.start < other.start))
 
 class State:
-	def __init__(self, subevents, time):
+	def __init__(self, subevents:list[Subevent], time:float) -> None:
 		self.subevents = subevents # list of all possible subevents
 		self.time = time # Coordinate when this state is accessible
 
-	def __hash__(self):
+	def __hash__(self) -> int:
 		return self.__repr__().__hash__()
-	def __repr__(self):
+	def __repr__(self) -> str:
 		return "".join([s.status for s in self.subevents])
-	def __eq__(self, other):
+	def __eq__(self, other:"State") -> bool:
 		return self.subevents == other.subevents
 
-	def triggerSubevent(self, index):
+	def triggerSubevent(self, index:int) -> tuple["State",float]:
 		""" returns a new State with the subevent triggered """
 		newState = deepcopy(self) #create new state
 		assert newState.subevents[index].status == 'e' #splicing/clevage are eligable
@@ -299,7 +300,7 @@ class State:
 					assert newState.subevents[index].stop < s.stop
 					s.status = 'j' #Still need to extend through the state
 		return newState, self.subevents[index].v #return State and lambda assocaited with the subevent
-	def triggerPseudo(self,index):
+	def triggerPseudo(self,index:int) -> tuple["State",float]:
 		newState = deepcopy(self) #create new state
 		assert newState.subevents[index].status == 'n' or newState.subevents[index].status == 'j' #extension
 		for s in filter(lambda x: ((x.status == 'n') or (x.status == 'j')) and x.stop == newState.subevents[index].stop,newState.subevents[index :]): #exten to next eligable state
@@ -311,7 +312,7 @@ class State:
 			newState.time = s.stop - 0.5 #update time window
 			#newState.subevents[index].status = "e"
 		return newState, -1*newState.time #return State and time window (negative to differentiate from lambda)
-	def triggerExtension(self,index):
+	def triggerExtension(self,index:int) -> tuple["State",float]:
 		newState = deepcopy(self) #create new state
 		assert newState.subevents[index].status == 'p' or newState.subevents[index].status == 'q' #extension
 		for s in filter(lambda x: (x.status == 'p' or x.status == 'q') and x.stop == newState.subevents[index].stop,newState.subevents[index :]): #exten to next eligable state
@@ -324,7 +325,7 @@ class State:
 			#newState.subevents[index].status = "e"
 		return newState, -1*newState.time #return State and time window (negative to differentiate from lambda)
 	@property
-	def descendents(self):
+	def descendents(self) -> Generator[tuple["State",float],None,None]:
 		#first make descendents from eligable subevents
 		for eligable in locate(self.subevents, lambda s: s.status == "e"):
 			yield self.triggerSubevent(eligable)
@@ -337,7 +338,7 @@ class State:
 			yield self.triggerPseudo(n[0][0])
 
 
-def stateParse(ID, simpleID = False, showPlot = False):
+def stateParse(ID:str, simpleID:bool = False, showPlot:bool = False) -> StateID:
 	# Function that parses the  into a updated StateID, state key, DR list, and lambda list
 	
 	# Identify junctions and sort (order matters)
@@ -400,10 +401,10 @@ def stateParse(ID, simpleID = False, showPlot = False):
 	n_V_s = len(junctionID) #number of splicing events
 	n_V_c = len(cID) #number of clevage events
 
-	V = [] #Define list of all subevents
+	V:list[Subevent] = [] #Define list of all subevents
 	for i in range(0,n_V_s): #First add splicing events
 		V.append(Subevent(fID[junctionID[i][0]],tID[junctionID[i][1]],'s',i+1))
-	for i in range(0,n_V_c): #Next ad clevage events
+	for i in range(0,n_V_c): #Next add clevage events
 		V.append(Subevent(cID[i],cID[i],'c',i+n_V_s+1,))
 	V.sort(key=lambda x: (x.stop,x.start)) #Needed to prevent misordering of event tau
 	
