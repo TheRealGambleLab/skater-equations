@@ -7,7 +7,7 @@ from typing import Generator
 from more_itertools import locate
 
 class StateID:
-	def __init__(self,ID:str,eventKey:list[int],covIntervals:list[str],int2jct:dict[str,list[str]],dr:list[list[int]],V:list[list[int]],pseudoEvents:list[int],pseudoExt:list[int],pseudoV:list[tuple[int,int,int,str]]) -> None:
+	def __init__(self,ID:str,eventKey:list[str],covIntervals:list[str],int2jct:dict[str,list[str]],dr:list[list[int]],V:list[list[int]],pseudoEvents:list[int],pseudoExt:list[int],pseudoV:list[tuple[int,int,int,str]]) -> None:
 		self.ID = ID #stateID
 		self.eventKey = eventKey #number to subevents conversion
 		self.dr = dr #connections by extension
@@ -64,7 +64,7 @@ class StateID:
 		for i in range(0,len(self.eventKey)):
 			print(i, '->',np.nonzero(self.Vmat[i])[0] )
 	
-	def coverageCalc(self,critID:str,stateEvents:list[int],pseudoEvents:list[int]) -> None:
+	def coverageCalc(self,critID:str,stateEvents:list["State"],pseudoEvents:list["State"]) -> None:
 		# Get index to convert tau to crit tau.
 		tauLocation = list(locate(critID, lambda x: (x == "T" or x == "C"))) 
 		self.tau2crit = {0: 0}
@@ -239,6 +239,59 @@ class StateID:
 		# Save final result		
 		self.junctions = junctCov
 
+		# Find which positions may inform on junctional status
+		junctReport:dict[str,list[list[list[int]]]] = {'J'+j:[[[],[],[]] for _ in critID] for j in jID}
+		
+		# Find the time for each junction AND the time of the next downstream junction that does not conflict with current junction
+		temp = [(fID[int(jct.split('_')[0])],tID[int(jct.split('_')[1])]) for jct in jID]
+		junction_times = []
+		for j,jct in enumerate(jID):
+			next_time = len(critID)+1
+			# Check if there is another intron before the end of the gene that doesn't conflict with junction j
+			y = temp[j]
+			for x in temp:
+				# Find the 3' end of the first intron eligable for splicing AFTER the junction j
+				if y[1] < x[0]: # j ends before intron x
+					next_time = min(next_time,x[1])
+			junction_times.append((y[1],next_time))
+		
+		# Find the stop times for each state
+		state_time_bounds = list(set([x.time for x in stateEvents]))
+		state_time_bounds.sort()
+		state_time_bounds.append(max(state_time_bounds)+1)
+
+		for i,x in enumerate(stateEvents): # Loop through all states
+			state_start = x.time
+			state_stop = state_time_bounds[state_time_bounds.index(state_start)+1]
+
+			# Loop through all junctions
+			for j,jct in enumerate(jID):
+				# Determine what time the junction j takes place at
+				junction_time = junction_times[j][0]
+				next_independent = junction_times[j][1]
+
+				# Determine if state x reports on junction j and what its splicing status is
+				if (x.subevents[j].status == 'e'): status_idx = 0
+				elif (x.subevents[j].status == 'i'): status_idx = 1
+				elif x.subevents[j].status == 'u': status_idx = 2
+				else: continue
+
+				# Determine in which intervals state x reports on junction j
+				for t in range(len(critID)):
+					if t < junction_time: continue # interval t is before junction j is eligable
+					elif t >= state_stop: continue # states can only apply if the interval is before their end time
+					elif t >= state_start and any([s.status == 'u' for s in x.subevents for s in x.subevents if s.type == 'c']): 
+						continue # interval is after used cleavage site
+					elif state_start >= next_independent: 
+						# Intermediates must be spliced
+						if any([s.status == 'e' for s in x.subevents if s.type != 'c' and s.start >= x.subevents[j].stop]): 
+							# NOTE: any will return False if the list is empty
+							continue
+						junctReport['J'+jct][t][status_idx].append(i)
+					else:
+						# No non-conflicting intermediates to be spliced
+						junctReport['J'+jct][t][status_idx].append(i)
+		self.junctReport = junctReport
 
 class Subevent:
 	def __init__(self, start:int, stop:int, type:str, v:int, status:str = 'n'):
