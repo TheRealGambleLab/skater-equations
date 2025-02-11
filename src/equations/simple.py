@@ -463,7 +463,7 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 	file.write('\t\telse:\n')
 	file.write(f'\t\t\tif t{len(stateID.covIntervals)} != tau[n]:\n')
 	file.write(f'\t\t\t\tt{len(stateID.covIntervals)} = tau[n]\n')
-	file.write(f'\t\t\t\ttau0 = t{i}+offset\n\t\t\t\ttau1 = t{i}+offset+label\n')
+	file.write(f'\t\t\t\ttau0 = t{len(stateID.covIntervals)}+offset\n\t\t\t\ttau1 = t{len(stateID.covIntervals)}+offset+label\n')
 	x = list(set(stateID.nascentAddCov[-1]+stateID.intermediateAddCov[-1]+stateID.matureAddCov[-1]+stateID.pseudoCov[-1]+stateID.terminal_states))
 	out = ''.join(f'X{j}(G,v,critTau,tau0,tau1,VI,DR)+' for j in x)
 	file.write(f'\t\t\t\tc{len(stateID.covIntervals)} = {out[:-1]}\n')
