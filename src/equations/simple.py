@@ -425,7 +425,9 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 				file.write(f'\t\t\t\tunspliced = {unspliced[:-1]}\n')
 				spliced = ''.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)+' for x in y[2])
 				file.write(f'\t\t\t\tspliced = {spliced[:-1]}\n')
-				file.write(f'\t\t\t\tc{i} = spliced/(unspliced + spliced)\n')
+				file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
+				file.write(f'\t\t\t\tif total == 0: c{i} = np.nan\n')
+				file.write(f'\t\t\t\telse: c{i} = spliced/total\n')
 				file.write(f'\t\t\tout[i] = c{i}\n')
 		y = jctrep[-1]
 		i = len(stateID.covIntervals)
@@ -437,7 +439,9 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 			file.write(f'\t\t\t\tunspliced = {unspliced[:-1]}\n')
 			spliced = ''.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)+' for x in y[2])
 			file.write(f'\t\t\t\tspliced = {spliced[:-1]}\n')
-			file.write(f'\t\t\t\tc{i} = spliced/(unspliced + spliced)\n')
+			file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
+			file.write(f'\t\t\t\tif total == 0: c{i} = np.nan\n')
+			file.write(f'\t\t\t\telse: c{i} = spliced/total\n')
 			file.write(f'\t\t\tout[i] = c{i}\n')
 		file.write('\treturn out\n')
 
