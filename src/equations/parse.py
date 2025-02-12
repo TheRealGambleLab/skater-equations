@@ -281,8 +281,11 @@ class StateID:
 					if t < junction_time: continue # interval t is before junction j is eligable
 					elif t >= state_stop: continue # states can only apply if the interval is before their end time
 					elif t >= state_start and any([s.status == 'u' for s in x.subevents for s in x.subevents if s.type == 'c']): 
+						# NOTE: This may be covered by the previous condition.
 						continue # interval is after used cleavage site
-					elif state_start >= next_independent: 
+					elif any(s.start <= t < s.stop for s in x.subevents if s.type == 's' and s.status == 'u'):
+						continue # State has spliced out the current interval
+					elif t >= next_independent: # If interval is after next independent intron becomes eligable
 						# Intermediates must be spliced
 						if any([s.status == 'e' for s in x.subevents if s.type != 'c' and s.start >= x.subevents[j].stop]): 
 							# NOTE: any will return False if the list is empty
