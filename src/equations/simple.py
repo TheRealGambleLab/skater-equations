@@ -435,6 +435,8 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 		if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
 		else:
 			file.write(f'\t\t\tif t{i} != tau[n]:\n')
+			file.write(f'\t\t\t\tt{i} = tau[n]\n')
+			file.write(f'\t\t\t\ttau0 = t{i}+offset\n\t\t\t\ttau1 = t{i}+offset+label\n')
 			unspliced = ''.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)+' for x in y[0]+y[1])
 			file.write(f'\t\t\t\tunspliced = {unspliced[:-1]}\n')
 			spliced = ''.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)+' for x in y[2])
