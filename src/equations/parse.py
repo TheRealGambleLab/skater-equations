@@ -243,17 +243,8 @@ class StateID:
 		junctReport:dict[str,list[list[list[int]]]] = {'J'+j:[[[],[],[]] for _ in critID] for j in jID}
 		
 		# Find the time for each junction AND the time of the next downstream junction that does not conflict with current junction
-		temp = [(fID[int(jct.split('_')[0])],tID[int(jct.split('_')[1])]) for jct in jID]
-		junction_times = []
-		for j,jct in enumerate(jID):
-			next_time = len(critID)+1
-			# Check if there is another intron before the end of the gene that doesn't conflict with junction j
-			y = temp[j]
-			for x in temp:
-				# Find the 3' end of the first intron eligable for splicing AFTER the junction j
-				if y[1] < x[0]: # j ends before intron x
-					next_time = min(next_time,x[1])
-			junction_times.append((y[1],next_time))
+		jct_start = np.array([fID[int(jct.split('_')[0])] for jct in jID])
+		jct_stop = np.array([tID[int(jct.split('_')[1])] for jct in jID])
 		
 		# Find the stop times for each state
 		state_time_bounds = list(set([x.time for x in stateEvents]))
@@ -266,34 +257,27 @@ class StateID:
 
 			# Loop through all junctions
 			for j,jct in enumerate(jID):
-				# Determine what time the junction j takes place at
-				junction_time = junction_times[j][0]
-				next_independent = junction_times[j][1]
-
 				# Determine if state x reports on junction j and what its splicing status is
 				if (x.subevents[j].status == 'e'): status_idx = 0
 				elif (x.subevents[j].status == 'i'): status_idx = 1
-				elif x.subevents[j].status == 'u': status_idx = 2
+				elif (x.subevents[j].status == 'u'): status_idx = 2
 				else: continue
 
 				# Determine in which intervals state x reports on junction j
 				for t in range(len(critID)):
-					if t < junction_time: continue # interval t is before junction j is eligable
+					if t < jct_stop[j]: continue # interval t is before junction j is eligable
 					elif t >= state_stop: continue # states can only apply if the interval is before their end time
 					elif t >= state_start and any([s.status == 'u' for s in x.subevents for s in x.subevents if s.type == 'c']): 
 						# NOTE: This may be covered by the previous condition.
 						continue # interval is after used cleavage site
 					elif any(s.start <= t < s.stop for s in x.subevents if s.type == 's' and s.status == 'u'):
 						continue # State has spliced out the current interval
-					elif t >= next_independent: # If interval is after next independent intron becomes eligable
-						# Intermediates must be spliced
-						if any([s.status == 'e' for s in x.subevents if s.type != 'c' and s.start >= x.subevents[j].stop]): 
-							# NOTE: any will return False if the list is empty
-							continue
-						junctReport['J'+jct][t][status_idx].append(i)
-					else:
-						# No non-conflicting intermediates to be spliced
-						junctReport['J'+jct][t][status_idx].append(i)
+					# Check if all intervening introns are spliced (i.e. t is after junction becomes eligable & junction starts after jct ends)
+					elif any([s.status == 'e' for s,k in zip(x.subevents,np.logical_and(t>=jct_stop, jct_start>=jct_stop[j])) if k]): 
+						# NOTE: any will return False if the list is empty
+						continue
+					else: junctReport['J'+jct][t][status_idx].append(i)
+					
 		self.junctReport = junctReport
 
 class Subevent:
