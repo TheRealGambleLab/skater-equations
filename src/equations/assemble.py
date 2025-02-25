@@ -578,7 +578,7 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 	file.write('\n')
 
 	file.write(tag)
-	file.write('def calculateDR(v,critTau):\n')
+	file.write('def calculateDR(v,VI,critTau):\n')
 	file.write('\td = calculateDelta(critTau)\n')
 	file.write(f'\tDR = np.zeros({len(DR_list)})\n')
 	if intermediate_steps:

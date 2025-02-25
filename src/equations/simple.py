@@ -6,126 +6,35 @@ from pathlib import Path
 
 from .parse import StateID
 from .assemble import JumpProb, simplify
+from .substitute import p_sub
 
 
-def cSub(jumpList,forM=False):
+def cSub(jumpList):
 	"""cSub performs substitutions for the constant C in funSub 
 	localV is imported as jumpList"""
-	output = 'G'
-
-	if len(jumpList) == 0: return output #C0
+	if len(jumpList) == 0: return 'G'
 	
-	temp = ''
 	# Divide by all states
-	for i in jumpList:
-		temp += f'VI[{i}]*'
-	output += f'/({temp[:-1]})'
+	output = f'(G/({'*'.join(f"VI[{i}]" for i in jumpList)}))'
 	
 	# Subtract all states
 	for i in range(1,len(jumpList)):
-		temp = f'({cSub(jumpList[:i],forM)})'
-		temp2 = '/('
-		for j in jumpList[i:]:
-			temp2 +=f'(VI[{j}]-VI[{jumpList[i-1]}])*'
-		temp += temp2[:-1] + ')'
-		output += '-'+ temp
+		output += f'-({cSub(jumpList[:i])}/({'*'.join(f"(VI[{j}]-VI[{jumpList[i-1]}])" for j in jumpList[i:])}))'
+
 	# Return solution
-	return output
+	return f'({output})'
 
 def probSub(probList,Veye,Vmat,delta,pseudoEnter = False,pseudoExit = False):
 	"""probSub takes the probabilities from a list of probability connections and converts it into a mathematical string"""
-	# Check length of probList
-	if len(probList) == 0:
-		# No length->no lambda exits->what entered must leave
-		return '1'
-	if len(probList) == 1: #only 1 term
-		# This means P is holding the probability of not leaving the current state
-		# P = exp(-1*delta*sum(Veye))
-		if pseudoEnter:
-			probString = f'exp(-(tau_0-critTau[{delta}])*('
-		elif pseudoExit:
-			probString = 'exp(-(tau_1-tau_0)*('
-		else:
-			probString = f'exp(-d[{delta}]*('
-		# get lambda from Veye
-		temp = ''
-		for i in Veye[probList[0]]: #already checked that probList has only 1 element
-			temp += f'v[{i-1}]+'
-		probString += temp[:-1] + '))'
-		return probString
-	
-	# Check for mutually exclusive paths
-	if len(set(Veye[probList[-2]]) - set(Veye[probList[-1]]))> 1:
-		probString = f'(v[{Vmat[probList[-2],probList[-1]]-1}]/('
-		temp = ''
-		for i in set(Veye[probList[-2]]) - set(Veye[probList[-1]]):
-			temp += f'v[{i-1}]+'
-		probString += temp[:-1] + '))*'
-	else:
-		probString = ''
-	
-	# Add term for all events that occured (or mutually exclusive) during d
 	if pseudoEnter:
-		probString += f'((1-exp(-(tau_0-critTau[{delta}])*('
+		delta_str = f'(tau_0-critTau[{delta}])'
 	elif pseudoExit:
-		probString += '((1-exp(-(tau_1-tau_0)*('
+		delta_str = '(tau_1-tau_0)'
 	else:
-		probString += f'((1-exp(-d[{delta}]*('
-	temp = ''
-	for i in set(Veye[probList[0]]) - set(Veye[probList[-1]]):
-		temp += f'v[{i-1}]+'
-	probString += temp[:-1] +')))'
-	
-	# Add term for independent events that did not occur
-	if len(Veye[probList[-1]]) > 0: 
-		# only need to add term if there are more terms remaining in Veye
-		if pseudoEnter:
-			probString += f'*exp(-(tau_0-critTau[{delta}])*('
-		elif pseudoExit:
-			probString += '*exp(-(tau_1-tau)*('
-		else:
-			probString += f'*exp(-d[{delta}]*('
-		temp = ''
-		for i in Veye[probList[-1]]:
-			temp += f'v[{i-1}]+'
-		probString += temp[:-1] + '))'
-	
-	# If probList is a single lambda event, we do not need to account for paths
-	if len(probList) == 2:
-		probString += ')'
-		return probString
-	
-	# Otherwise, need to multiply by weight of taking this particular path
-	temp = ''
-	for i in range(len(probList)-1):
-		# Add term to avoid unecessary fractions:
-		if len(set(Veye[probList[i]]) - set(Veye[probList[-1]])-set([Vmat[probList[i],probList[i+1]]])) == 0:
-			continue # Vmat was the only term to leave, so would be *(vi/vi)
-		temp += f'*(v[{Vmat[probList[i],probList[i+1]]-1}]/('
-		temp2 = ''
-		for j in set(Veye[probList[i]]) - set(Veye[probList[-1]]):
-			temp2 +=f'v[{j-1}]+'
-		temp += temp2[:-1] + '))'
-	probString += temp
+		delta_str = f'd[{delta}]'
 
-	# Now, Subtract component probabilities
-	temp = ''
-	for i in range(2,len(probList)):
-		# Loop through all paths
-		temp = '-' + probSub(probList[:i],Veye,Vmat,delta,pseudoEnter,pseudoExit)
-		# Multiply by fraction of that path that would have ended up in this state
-		if i == len(probList)-1:
-			# This is to avoid a 0/0 term
-			break
-		temp2 = ''
-		for j in range(i,len(probList)-1):
-			temp2 += f'(v[{Vmat[probList[j-1],probList[j]]-1}]/('
-			temp3 = ''
-			for k in set(Veye[probList[j]])-set(Veye[probList[-1]]): #Check this line
-				temp3 += f'v[{k-1}]+'
-			temp2 += temp3[:-1] + '))*'
-		temp = temp2[:-1]
-	probString += temp + ')'
+	probString = p_sub(probList,Vmat-1,delta_str)
+
 	return probString
 
 def drSub(stateID:StateID,stateProb:list[list[int]]):
@@ -205,60 +114,37 @@ def drSub(stateID:StateID,stateProb:list[list[int]]):
 def funcSub(path,veye,state_tau):
 	""" A function to calculate steady state """
 	zeroError=[]
-	forM = False
 
 	if len(veye[path[-1]]) == 0 and state_tau[path[-1]]>=0 : #dy = f(x)
 		# there are exits/entrances by extension but no splicing events
 		# Add first part of equation
-		compString = '((G*(tau_1-tau_0))'
-
 		# Solve direct integration of dr(t) separately
 		if len(path) == 1:
-			return compString + ')',zeroError
+			return '(G*(tau_1-tau_0))',zeroError
 		else:
-			temp = ''
-			for i in path[:-1]:
-				temp += f'VI[{i}]*'
-				#zeroError.append('VI['+str(i)+']')
-			compString += f'/({temp[:-1]})'
-		# Solve all other States
+			compString = f'(G*(tau_1-tau_0))/({'*'.join(f"VI[{i}]" for i in path[:-1])})'
+
 		# Subtract second part of equation
 		for i in range(1,len(path)-1):
-			temp = f'(({cSub(path[:i],forM)})'
-			temp2 = f'/(VI[{path[i-1]}]*'
-			#zeroError.append('VI['+str(localV[i-1])+']')
 			for j in path[i:-1]:
-				temp2 += f'(VI[{j}]-VI[{path[i-1]}])*'
 				zeroError.append(f'VI[{j}]-VI[{path[i-1]}]')
-			temp += f'{temp2[:-1]}))*(1-exp(-VI[{path[i-1]}]*(tau_1-tau_0)))'
-			compString += '-'+ temp
+			compString += f'-(({cSub(path[:i])})/(VI[{path[i-1]}]{''.join(f"*(VI[{j}]-VI[{path[i-1]}])" for j in path[i:-1])}))*(1-exp(-VI[{path[i-1]}]*(tau_1-tau_0)))'
 		
 		# Subtract third part of equation
-		compString += f'-(({cSub(path[:-1],forM)})/VI[{path[-2]}])*(1-exp(-VI[{path[-2]}]*(tau_1-tau_0))))'
+		compString += f'-(({cSub(path[:-1])})/VI[{path[-2]}])*(1-exp(-VI[{path[-2]}]*(tau_1-tau_0)))'
 	elif len(veye[path[-1]]) > 0:# and state_tau[path[-1]] >= 0 : # dy = -vy + f(x)
-		compString = '(G/('
-		temp = ''
-		for i in path:
-			temp += f'VI[{i}]*'
-			#zeroError.append('VI['+str(i) + ']')
-		compString += temp[:-1]+')'
+		compString = f'(G/({'*'.join(f"VI[{i}]" for i in path)}))'
 
 		# Subtract second part of equation
 		for i in range(1,len(path)):
-			temp = f'(({cSub(path[:i],forM)})'
-			temp2 = '/('
 			for j in path[i:]:
-				temp2 += f'(VI[{j}]-VI[{path[i-1]}])*'
 				zeroError.append(f'VI[{j}]-VI[{path[i-1]}]')
-			temp += f'{temp2[:-1]}))*exp(-VI[{path[i-1]}]*(tau_1-tau_0))'
-			compString += '-'+ temp
+			compString += f'-(({cSub(path[:i])})/({'*'.join(f"(VI[{j}]-VI[{path[i-1]}])" for j in path[i:])}))*exp(-VI[{path[i-1]}]*(tau_1-tau_0))'
 		
 		# Subtract third part of equation
-		compString += f'-({cSub(path,forM)})*exp(-VI[{path[-1]}]*(tau_1-tau_0)))'
-	else:
-		assert False
+		compString += f'-(({cSub(path)})*exp(-VI[{path[-1]}]*(tau_1-tau_0)))'
 
-	return compString,zeroError
+	return f'({compString})',zeroError
 
 def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True,separate_functions:bool=True) -> None:
 	""" State2module converts StateID into a file with the completed equations as rolled out separate njit functions
@@ -284,21 +170,19 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 	for i in range(n_X):
 		# Get probability of entering state before tau_0 and remaining in state
 		temp = funcSub([i],stateID.Veye,state_tau)
-		funString = f'{pseudo_list[i]}*{temp[0]} + '
+		funString = f'({pseudo_list[i]}*{temp[0]}) + '
 		zeroError.extend(temp[1])
 		stateFun[i]['ops'].append(f'tau_0 = max(tau0,critTau[{stateID.tau2crit[state_tau[i]]}])')
 		stateFun[i]['ops'].append(f'tau_1 = max(tau1,critTau[{stateID.tau2crit[state_tau[i]]}])')
 		try:
 			stateFun[i]['ops'].append(f'tau_1 = min(tau_1,critTau[{stateID.tau2crit[state_tau[i]+1]}])')
-		except:
+		except (IndexError,KeyError):
 			pass
 		# Add probability of entering state by a jump
 		for x in stateProb[i]:
-			coefs = '*'
-			for j in range(1,len(x)):
-				coefs += f'v[{int(stateID.Vmat[x[j-1],x[j]])-1}]*'
+			coefs = ''.join(f'*v[{int(stateID.Vmat[x[j-1],x[j]])-1}]' for j in range(1,len(x)))
 			temp = funcSub(x,stateID.Veye,state_tau)
-			funString += pseudo_list[x[0]]+coefs+temp[0]+' + '
+			funString += f'({pseudo_list[x[0]]}{coefs}*{temp[0]}) + '
 			zeroError.extend(temp[1])
 		
 		stateFun[i]['return'] = funString[:-3]
@@ -359,7 +243,7 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 	file.write('\n')
 
 	file.write(tag)
-	file.write('def calculateDR(v,critTau):\n')
+	file.write('def calculateDR(v,VI,critTau):\n')
 	file.write('\td = calculateDelta(critTau)\n')
 	file.write(f'\tDR = np.zeros({len(dr_list)})\n')
 	if intermediate_steps:

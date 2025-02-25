@@ -1,102 +1,37 @@
 ### SKaTER State Function Subs
 # A module with functions to generate the functions for SKaTER calculations
 
+import numpy as np
 from copy import deepcopy
 
-def probSub(probList,Veye,Vmat,delta,pseudoEnter = False,pseudoExit = False):
-	"""probSub takes the probabilities from a list of probability connections and converts it into a mathematical string"""
-	# Check length of probList
-	if len(probList) == 0:
-		# No length->no lambda exits->what entered must leave
+def p_sub(path:list[int],Vmat:np.ndarray,delta:str) -> str:
+	if len(path) == 0: 
 		return '1'
-	if len(probList) == 1: #only 1 term
-		# This means P is holding the probability of not leaving the current state
-		# P = exp(-1*delta*sum(Veye))
-		if pseudoEnter:
-			probString = 'exp(-(tau-critTau['+str(delta)+'])*('
-		elif pseudoExit:
-			probString = 'exp(-(critTau['+str(delta)+']-tau)*('
-		else:
-			probString = 'exp(-d['+str(delta)+']*('
-		# get lambda from Veye
-		temp = ''
-		for i in Veye[probList[0]]: #already checked that probList has only 1 element
-			temp += 'v[' + str(i) +']+'
-		probString += temp[:-1] + '))'
-		return probString
-	
-	# Check for mutually exclusive paths
-	if len(set(Veye[probList[-2]]) - set(Veye[probList[-1]]))> 1:
-		probString = '(v[' + str(Vmat[probList[-2],probList[-1]]) + ']/('
-		temp = ''
-		for i in set(Veye[probList[-2]]) - set(Veye[probList[-1]]):
-			temp += 'v[' + str(i) + ']+'
-		probString += temp[:-1] + '))*'
+	elif len(path) == 1: 
+		#return f'p{path[0]}'
+		return f'exp(-VI[{path[0]}]*{delta})'
+	elif len(path) == 2: 
+		return f'(v[{Vmat[path[0],path[1]]}]/(VI[{path[0]}]-VI[{path[1]}]))*({p_sub(path[1:],Vmat,delta)}-{p_sub(path[:1],Vmat,delta)})'
 	else:
-		probString = ''
-	
-	# Add term for all events that occured (or mutually exclusive) during d
-	if pseudoEnter:
-		probString += '((1-exp(-(tau-critTau['+str(delta)+'])*('
-	elif pseudoExit:
-		probString += '((1-exp(-(critTau['+str(delta)+']-tau)*('
-	else:
-		probString += '((1-exp(-d['+str(delta)+']*('
-	temp = ''
-	for i in set(Veye[probList[0]]) - set(Veye[probList[-1]]):
-		temp += 'v[' + str(i) + ']+'
-	probString += temp[:-1] +')))'
-	
-	# Add term for independent events that did not occur
-	if len(Veye[probList[-1]]) > 0: 
-		# only need to add term if there are more terms remaining in Veye
-		if pseudoEnter:
-			probString += '*exp(-(tau-critTau[' + str(delta) + '])*('
-		elif pseudoExit:
-			probString += '*exp(-(critTau[' + str(delta) + ']-tau)*('
-		else:
-			probString += '*exp(-d[' + str(delta) + ']*('
-		temp = ''
-		for i in Veye[probList[-1]]:
-			temp += 'v[' + str(i) + ']+'
-		probString += temp[:-1] + '))'
-	
-	# If probList is a single lambda event, we do not need to account for paths
-	if len(probList) == 2:
-		probString += ')'
-		return probString
-	
-	# Otherwise, need to multiply by weight of taking this particular path
-	temp = ''
-	for i in range(len(probList)-1):
-		# Add term to avoid unecessary fractions:
-		if len(set(Veye[probList[i]]) - set(Veye[probList[-1]])-set([Vmat[probList[i],probList[i+1]]])) == 0:
-			continue # Vmat was the only term to leave, so would be *(vi/vi)
-		temp += '*(v[' + str(Vmat[probList[i],probList[i+1]]) + ']/('
-		temp2 = ''
-		for j in set(Veye[probList[i]]) - set(Veye[probList[-1]]):
-			temp2 +='v[' + str(j) + ']+'
-		temp += temp2[:-1] + '))'
-	probString += temp
+		return f'(v[{Vmat[path[0],path[1]]}]/(VI[{path[0]}]-VI[{path[1]}]))*({p_sub(path[1:],Vmat,delta)}-{q_sub(path[0],path[1:],Vmat,delta)})'
 
-	# Now, Subtract component probabilities
-	temp = ''
-	for i in range(2,len(probList)):
-		# Loop through all paths
-		temp = '-' + probSub(probList[:i],Veye,Vmat,delta,pseudoEnter,pseudoExit)
-		# Multiply by fraction of that path that would have ended up in this state
-		if i == len(probList)-1:
-			# This is to avoid a 0/0 term
-			break
-		temp2 = ''
-		for j in range(i,len(probList)-1):
-			temp2 += '(v[' + str(Vmat[probList[j-1],probList[j]]) +']/('
-			temp3 = ''
-			for k in set(Veye[probList[j]])-set(Veye[probList[-1]]): #Check this line
-				temp3 += 'v[' + str(k) + ']+'
-			temp2 += temp3[:-1] + '))*'
-		temp = temp2[:-1]
-	probString += temp + ')'
+def q_sub(base:int,path:list[int],Vmat:np.ndarray,delta:str) -> str:
+	if len(path) < 2: 
+		raise Exception('Invalid')
+	elif len(path) == 2:
+		return f'(v[{Vmat[path[0],path[1]]}]/(VI[{base}]-VI[{path[1]}]))*({p_sub(path[1:],Vmat,delta)}-{p_sub([base],Vmat,delta)})'
+	else:
+		return f'(v[{Vmat[path[0],path[1]]}]/(VI[{base}]-VI[{path[1]}]))*({p_sub(path[1:],Vmat,delta)}-{q_sub(base,path[1:],Vmat,delta)})'
+
+def probSub(probList:list[int],Veye:list[list[int]],Vmat:np.ndarray,delta:int,pseudoEnter:bool = False,pseudoExit:bool = False):
+	"""probSub takes the probabilities from a list of probability connections and converts it into a mathematical string"""
+	if pseudoEnter:
+		delta_str = '(tau-critTau['+str(delta)+'])'
+	elif pseudoExit:
+		delta_str = '(critTau['+str(delta)+']-tau)'
+	else:
+		delta_str = 'd['+str(delta)+']'
+	probString = p_sub(probList,Vmat,delta_str)
 	return probString
 
 def cSub(jumpList):
