@@ -251,17 +251,33 @@ class StateID:
 		state_time_bounds.sort()
 		state_time_bounds.append(max(state_time_bounds)+1)
 
+		# Find subvent index for each junction:
+		jct_to_subevent:list[int] = []
+		for j in range(len(jID)):
+			found_jct = False
+			for i,x in enumerate(stateEvents[0].subevents):
+				if x.start == jct_start[j] and x.stop == jct_stop[j]:
+					jct_to_subevent.append(i)
+					found_jct = True
+					break
+			if not found_jct:
+				raise Exception(f'Unable to find junction J{jID[j]}')
+
 		for i,x in enumerate(stateEvents): # Loop through all states
 			state_start = x.time
 			state_stop = state_time_bounds[state_time_bounds.index(state_start)+1]
 
 			# Loop through all junctions
-			for j,jct in enumerate(jID):
-				# Determine if state x reports on junction j and what its splicing status is
-				if (x.subevents[j].status == 'e'): status_idx = 0
-				elif (x.subevents[j].status == 'i'): status_idx = 1
-				elif (x.subevents[j].status == 'u'): status_idx = 2
+			for j,subevent_idx in enumerate(jct_to_subevent):
+				# Determine splicing status of junction j
+				if (x.subevents[subevent_idx].status == 'e'): status_idx = 0
+				elif (x.subevents[subevent_idx].status == 'i'): status_idx = 1
+				elif (x.subevents[subevent_idx].status == 'u'): status_idx = 2
 				else: continue
+
+				# Determine if state x is cleaved upstream of junction j
+				if any([s.start < jct_stop[j] for s in x.subevents if s.type == 'c' and s.status == 'u']):
+					continue
 
 				# Determine in which intervals state x reports on junction j
 				for t in range(len(critID)):
@@ -276,7 +292,7 @@ class StateID:
 					elif any([s.status == 'e' for s,k in zip(x.subevents,np.logical_and(t>=jct_stop, jct_start>=jct_stop[j])) if k]): 
 						# NOTE: any will return False if the list is empty
 						continue
-					else: junctReport['J'+jct][t][status_idx].append(i)
+					else: junctReport['J'+jID[j]][t][status_idx].append(i)
 					
 		self.junctReport = junctReport
 
@@ -303,14 +319,15 @@ class Subevent:
 		# self.stop == other.stop # share 3' end
 		# self.start <= other.start <= self.stop # event removes 5' ss
 		# self.start <= other.stop <= self.stop # event removes 3' ss
-		# self.type == 'c' and self.start < other.start # cleave before reach downstream event
-		return (self.type == 'c' and other.type == 'c') or (self.start <= other.start <= self.stop) or (self.start <= other.stop <= self.stop) or (self.type == 'c'  and self.start < other.start)
+		# self.type == 'c' and self.start < other.stop # cleave removed downstream 3' splice site
+		return (self.type == 'c' and other.type == 'c') or (self.start <= other.start <= self.stop) or (self.start <= other.stop <= self.stop) or (self.type == 'c'  and self.start < other.stop)
 		#return (self.type == 'c' and other.type == 'c') or ((self.start <= other.start <= self.stop) or (self.start <= other.stop <= self.stop) or (other.start < self.start < other.stop)) or (self.type == 'c' and (self.start < other.start))
 
 class State:
-	def __init__(self, subevents:list[Subevent], time:float) -> None:
+	def __init__(self, subevents:list[Subevent], time:float, merge_c_states:bool = True) -> None:
 		self.subevents = subevents # list of all possible subevents
 		self.time = time # Coordinate when this state is accessible
+		self.merge_c_states = merge_c_states
 
 	def __hash__(self) -> int:
 		return self.__repr__().__hash__()
@@ -322,23 +339,22 @@ class State:
 	def triggerSubevent(self, index:int) -> tuple["State",float]:
 		""" returns a new State with the subevent triggered """
 		newState = deepcopy(self) #create new state
-		assert newState.subevents[index].status == 'e' #splicing/clevage are eligable
+		if newState.subevents[index].status != 'e': raise Exception('ineligable subevent') #splicing/clevage are eligable
 		newState.subevents[index].status = 'u'
 		for s in newState.subevents:
 			if newState.subevents[index] != s and newState.subevents[index].isConflicting(s):
 				#if newState.subevents[index].stop >= s.stop: #passed ineligable event
-				if newState.subevents[index].type == 'c': # if used event is cleavage
+				if self.merge_c_states and newState.subevents[index].type == 'c': # if used event is cleavage
 					s.status = 'i' # switch directly to ineligable
-				elif newState.time >= s.stop:
-					assert newState.subevents[index].type == 's'
+				elif newState.time >= s.stop:# and newState.subevents[index].type == 's':
 					s.status = 'i' #Set all subevents that conflict the current subevent to 'i'	
 				#elif any([x.isConflicting(s) and x.status == 'p' for x in newState.subevents]): #check if s is conflicting with p (then go to q)
-				elif newState.time + 0.5 == s.stop:
-					assert newState.subevents[index].type == 's'
+				elif newState.time + 0.5 == s.stop:# and newState.subevents[index].type == 's':
 					s.status = 'q' # actively extending through the state
-				else:
-					assert newState.subevents[index].stop < s.stop
+				elif newState.subevents[index].stop < s.stop:
 					s.status = 'j' #Still need to extend through the state
+				else:
+					raise Exception('invalid subevent')
 		return newState, self.subevents[index].v #return State and lambda assocaited with the subevent
 	def triggerPseudo(self,index:int) -> tuple["State",float]:
 		newState = deepcopy(self) #create new state
@@ -378,7 +394,7 @@ class State:
 			yield self.triggerPseudo(n[0][0])
 
 
-def stateParse(ID:str, simpleID:bool = False, showPlot:bool = False) -> StateID:
+def stateParse(ID:str, simpleID:bool = False, showPlot:bool = False, merge_cps:bool = True) -> StateID:
 	# Function that parses the  into a updated StateID, state key, DR list, and lambda list
 	
 	# Identify junctions and sort (order matters)
@@ -447,10 +463,9 @@ def stateParse(ID:str, simpleID:bool = False, showPlot:bool = False) -> StateID:
 	for i in range(0,n_V_c): #Next add clevage events
 		V.append(Subevent(cID[i],cID[i],'c',i+n_V_s+1,))
 	V.sort(key=lambda x: (x.stop,x.start)) #Needed to prevent misordering of event tau
-	
 
 	G = nx.DiGraph()
-	newStates = [State(V,0)] #First state has all subevents accessible and a time window of 0 (immediately accessible)
+	newStates = [State(V,0,merge_cps)] #First state has all subevents accessible and a time window of 0 (immediately accessible)
 	while len(newStates): 
 		for d in newStates[0].descendents:
 			G.add_edge(newStates[0], d[0], weight= d[1]) #adds a row/column to the matrix with the new connection

@@ -139,7 +139,7 @@ def compile(event:str,function_dir:Path,write_event:bool,simple:bool)->bool:
 	if fun_path.exists():
 		logger.debug('module already written')
 	elif write_event:
-		stateID = stateParse(event)
+		stateID = stateParse(event,merge_cps = not simple)
 		logger.debug('parsed')
 		if simple:
 			# Check if module has cleavage in conflict with splicing
