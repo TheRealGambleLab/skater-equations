@@ -130,7 +130,7 @@ def compile_simple(event:str,function_dir:Path)->bool:
 
 	return True
 
-def compile(event:str,function_dir:Path,write_event:bool,simple:bool)->bool:
+def compile(event:str,function_dir:Path,write_event:bool,simple:bool,max_splice:int=10)->bool:
 	logger = logging.getLogger('__main__')
 	logger.info(f"Job:\t{os.environ.get('SLURM_JOB_ID', None)}")
 	logger.info(f"Event:\t{event}")
@@ -143,6 +143,7 @@ def compile(event:str,function_dir:Path,write_event:bool,simple:bool)->bool:
 			# Check if module has cleavage in conflict with splicing
 			s = ''.join(event.split('C')[1:])
 			if 'F' in s or 'T' in s: return False
+			if event.count('J') > max_splice: return False
 		stateID = stateParse(event,merge_cps = not simple)
 		logger.debug('parsed')
 		if simple:
