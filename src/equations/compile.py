@@ -139,12 +139,13 @@ def compile(event:str,function_dir:Path,write_event:bool,simple:bool)->bool:
 	if fun_path.exists():
 		logger.debug('module already written')
 	elif write_event:
-		stateID = stateParse(event,merge_cps = not simple)
-		logger.debug('parsed')
 		if simple:
 			# Check if module has cleavage in conflict with splicing
 			s = ''.join(event.split('C')[1:])
 			if 'F' in s or 'T' in s: return False
+		stateID = stateParse(event,merge_cps = not simple)
+		logger.debug('parsed')
+		if simple:
 			simple2module(stateID,function_dir)
 		else:
 			state2module(stateID,function_dir)
