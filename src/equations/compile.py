@@ -30,7 +30,7 @@ def compile_event(event:str,function_dir:Path)->None:
 
 	# Find number of lambdas and tau
 	n_v = 1 + event.count('C') + event.count('J')
-	n_tau = event.count('F')+event.count('T')+event.count('C')
+	n_tau = 1 + event.count('F') + event.count('T') + event.count('C')
 	
 	# Create parameter array
 	Gs = np.random.random(1)[0]
