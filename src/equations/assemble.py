@@ -35,7 +35,7 @@ class FunComp: #function component
 		self.conn = conn #Logic check for [entering dr, exiting dr, exiting V]. Update with new integrated state.
 		return self
 
-def StateIntegrate(dr_list:list[list],Vmat:np.ndarray,Veye:np.ndarray)->list[list[FunComp]]:
+def StateIntegrate(dr_list:list[list],Vmat:np.ndarray,Veye:list[list[int]])->list[list[FunComp]]:
 	# Function that assembles integrated forms of all states
 	n_N = len(Veye) # calculate total number of states
 
@@ -62,7 +62,7 @@ def StateIntegrate(dr_list:list[list],Vmat:np.ndarray,Veye:np.ndarray)->list[lis
 				StateFun[i].append(k.integrate(Vmat_t[i,j],i,stateConnectionCheck[i]))
 	return StateFun
 
-def pseudoStateIntegrate(pseudoExt:list,pMat:np.ndarray,pVeye:np.ndarray) -> list[list[FunComp]]:
+def pseudoStateIntegrate(pseudoExt:list,pMat:np.ndarray,pVeye:list[list[int]]) -> list[list[FunComp]]:
 	# Function that assembles integrated forms of all pseudo-states
 	n_P = len(pseudoExt) # calculate total number of pseudo-states
 
@@ -88,7 +88,7 @@ def pseudoStateIntegrate(pseudoExt:list,pMat:np.ndarray,pVeye:np.ndarray) -> lis
 	return pseudoFun
 
 ### Probabilities
-def JumpProb(StateProb:list[list[int]],Vmat:np.ndarray,jumpPath:list[int]) -> None:
+def JumpProb(StateProb:list[list[list[int]]],Vmat:np.ndarray,jumpPath:list[int]) -> None:
 	for i in np.nonzero(Vmat[jumpPath[-1]])[0]: # loop through all possible connections from most recent position
 		temp = deepcopy(jumpPath)
 		temp.append(i) #add new state to JumpPath
@@ -96,9 +96,9 @@ def JumpProb(StateProb:list[list[int]],Vmat:np.ndarray,jumpPath:list[int]) -> No
 		JumpProb(StateProb,Vmat,temp) # find connections from new state
 	#return StateProb
 
-def StateProbability(Vmat:np.ndarray,Veye:np.ndarray) -> list[list[int]]:
+def StateProbability(Vmat:np.ndarray,Veye:list[list[int]]) -> list[list[list[int]]]:
 	n_N = len(Veye)
-	StateProb = [ [] for _ in range(n_N)] #probability of exiting state
+	StateProb:list[list[list[int]]] = [ [] for _ in range(n_N)] #probability of exiting state
 	# Only need to calculate probabilities for states that can exit by extension
 	#for i in np.ndarray.tolist(np.transpose(drList))[0]:
 	for i in range(n_N):
@@ -108,7 +108,7 @@ def StateProbability(Vmat:np.ndarray,Veye:np.ndarray) -> list[list[int]]:
 	return StateProb
 
 ### Printing Functions
-def state2string(stateID:StateID,StateFun:list[list[FunComp]],StateProb:list[list[int]]) -> tuple[list[str],list[str],list[str],dict[tuple[int,int],str],list[str],dict[tuple[int,int],str],list[str],list[list[str]]]:
+def state2string(stateID:StateID,StateFun:list[list[FunComp]],StateProb:list[list[list[int]]]) -> tuple[list[str],list[str],list[str],dict[tuple[int,int],str],list[str],dict[tuple[int,int],str],list[str],list[list[str]]]:
 	""" A function to turn probability paths and integrated forms into abstract output strings. """
 	zeroErrors = []
 	n_N = len(stateID.eventKey)
@@ -208,7 +208,7 @@ def state2string(stateID:StateID,StateFun:list[list[FunComp]],StateProb:list[lis
 		Nchecks[i].sort()
 	return Nsub,Nsteady,Nabs,DR_dictionary,DR_list,DRAbs,zeroErrors,Nchecks
 
-def pseudo2string(stateID:StateID,pseudoFun:list[list[FunComp]],stateProb:list[list[int]],DR_dictionary:dict[tuple[int,int],str]) -> tuple[list[str],list[str],list[str],list[list[str]]]:
+def pseudo2string(stateID:StateID,pseudoFun:list[list[FunComp]],stateProb:list[list[list[int]]],DR_dictionary:dict[tuple[int,int],str]) -> tuple[list[str],list[str],list[str],list[list[str]]]:
 	""" A function to find rolled out forms of pseudo-states"""
 	zeroErrors = []
 	n_P = len(stateID.pseudoEvents)
@@ -336,7 +336,7 @@ def pseudo2string(stateID:StateID,pseudoFun:list[list[FunComp]],stateProb:list[l
 		Pchecks[i].sort()
 	return (Psub,Psteady,zeroErrors,Pchecks)
 
-def term2string(stateID:StateID,stateFun:list[list[FunComp]],stateProb:list[list[int]],DR_dictionary:dict[tuple[int,int],str]) -> tuple[list[str],list[str],list[str],list[list[str]]]:
+def term2string(stateID:StateID,stateFun:list[list[FunComp]],stateProb:list[list[list[int]]],DR_dictionary:dict[tuple[int,int],str]) -> tuple[list[str],list[str],list[str],list[list[str]]]:
 	# Find terminal states
 	n_X = len(stateID.terminal_states)
 	# Get entrance

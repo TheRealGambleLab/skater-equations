@@ -37,7 +37,7 @@ def probSub(probList,Veye,Vmat,delta,pseudoEnter = False,pseudoExit = False):
 
 	return probString
 
-def drSub(stateID:StateID,stateProb:list[list[int]]):
+def drSub(stateID:StateID,stateProb:list[list[list[int]]]):
 	""" A function to turn probability paths and integrated forms into abstract output strings. """
 	n_X = len(stateID.Veye)
 

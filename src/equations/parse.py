@@ -7,7 +7,7 @@ from typing import Generator
 from more_itertools import locate
 
 class StateID:
-	def __init__(self,ID:str,eventKey:list[str],covIntervals:list[str],int2jct:dict[str,list[str]],dr:list[list[int]],V:list[list[int]],pseudoEvents:list[int],pseudoExt:list[int],pseudoV:list[tuple[int,int,int,str]]) -> None:
+	def __init__(self,ID:str,eventKey:list[str],covIntervals:list[str],int2jct:dict[str,list[str]],dr:list[list[int]],V:list[list[int]],pseudoEvents:list[str],pseudoExt:list[tuple[int,int,int]],pseudoV:list[tuple[int,int,int,str]]) -> None:
 		self.ID = ID #stateID
 		self.eventKey = eventKey #number to subevents conversion
 		self.dr = dr #connections by extension
@@ -42,11 +42,11 @@ class StateID:
 		Eye = list()
 		for x in Mat:
 			Eye.append(list(x[np.nonzero(x)]))
-		self.Veye = Eye
+		self.Veye:list[list[int]] = Eye
 	
 	def pVmatrix(self) -> None:
 		n_P = len(self.pseudoEvents)
-		self.pVeye = [[] for _ in range(n_P)] # list of lambda for each pseudo-event (Veye)
+		self.pVeye:list[list[int]] = [[] for _ in range(n_P)] # list of lambda for each pseudo-event (Veye)
 		self.pMat = np.zeros((n_P,n_P),dtype=int) #matrix of pseudo-event to pseudo-event slicing
 		for x in self.pseudoV:
 			self.pVeye[x[0]].append(x[2])
@@ -64,7 +64,7 @@ class StateID:
 		for i in range(0,len(self.eventKey)):
 			print(i, '->',np.nonzero(self.Vmat[i])[0] )
 	
-	def coverageCalc(self,critID:str,stateEvents:list["State"],pseudoEvents:list["State"]) -> None:
+	def coverageCalc(self,critID:list[str],stateEvents:list["State"],pseudoEvents:list["State"]) -> None:
 		# Get index to convert tau to crit tau.
 		tauLocation = list(locate(critID, lambda x: (x == "T" or x == "C"))) 
 		self.tau2crit = {0: 0}
@@ -147,7 +147,7 @@ class StateID:
 		# Find predicted number of exon-exon junctions:
 		jID = [i for i in self.ID.split('J')[1:]] # Get list of all junctions
 		
-		junctCov = {}
+		junctCov:dict[str,list[str]] = {}
 		# Pre-allocate empty lists for each junctional coverage
 		for i in range(len(fID)):
 			junctCov['F'+str(i)] = []
@@ -427,8 +427,8 @@ def stateParse(ID:str, simpleID:bool = False, showPlot:bool = False, merge_cps:b
 	numberedID.sort(key=lambda x: x[1]) 
 
 	# Find coverage intervals
-	covIntervals = [] # [F0, F0T0, ...]
-	int2jct = {} # {F0T0 : [F0,T0,J0_0]}
+	covIntervals:list[str] = [] # [F0, F0T0, ...]
+	int2jct:dict[str,list[str]] = {} # {F0T0 : [F0,T0,J0_0]}
 	for i in range(1,len(numberedID)):
 		covIntervals.append(numberedID[i-1][0]+numberedID[i][0])
 		temp = []
@@ -494,8 +494,8 @@ def stateParse(ID:str, simpleID:bool = False, showPlot:bool = False, merge_cps:b
 	for n in G:
 		temp.append(n.__repr__())
 		temp2.append(n)
-	fulleventKey = [temp[i] for i in idx ]
-	fullStateEvents = [temp2[i] for i in idx]
+	fulleventKey:list[str] = [temp[i] for i in idx ]
+	fullStateEvents:list[str] = [temp2[i] for i in idx]
 
 	# Convert critical point coordinates into tau
 	tauID = tID + cID #time points where need to switch to new tau 
@@ -512,8 +512,8 @@ def stateParse(ID:str, simpleID:bool = False, showPlot:bool = False, merge_cps:b
 	
 	# Create new matrix with all values
 	newMat = Mat[:,fixed][fixed,:]
-	pseudoExt = []
-	pseudoV = []
+	pseudoExt:list[tuple[int,int,int]] = []
+	pseudoV:list[tuple[int,int,int,str]] = []
 	eState, nState, tau  = 0,0,0 #needed to prevent error message
 	for i in pseudo: # i is parent
 		for j in range(len(fulleventKey)):
@@ -538,11 +538,11 @@ def stateParse(ID:str, simpleID:bool = False, showPlot:bool = False, merge_cps:b
 	eventKey = [fulleventKey[i] for i in fixed ]
 	stateEvents = [fullStateEvents[i] for i in fixed]
 	pseudoEventKey = [fullStateEvents[i] for i in pseudo]
-	pseudoEvents = [fulleventKey[i] for i in pseudo]
+	pseudoEvents:list[str] = [fulleventKey[i] for i in pseudo]
 
 	# Generate DR and V lists
-	dr = [] #State 0 is entered with dr_0
-	V_list = []
+	dr:list[list[int]] = [] #State 0 is entered with dr_0
+	V_list:list[list[int]] = []
 	for i in range(len(newMat)):
 		for j in range(len(newMat)):
 			if newMat[i][j] < 0: # extension

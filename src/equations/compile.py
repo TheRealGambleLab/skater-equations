@@ -21,7 +21,7 @@ def get_interval(event:str) -> list[str]:
 	locations.sort()
 	return [f"generator_{locations[0][1]}"]+[f"generator_{locations[i][1]}{locations[i+1][1]}" for i in range(len(locations)-1)]+['generator_terminal']
 
-def compile_event(event:str,function_dir:Path)->None:
+def compile_event(event:str,function_dir:Path)->bool:
 	logger = logging.getLogger('__main__')
 	# Import module
 	sys.path.append(str(function_dir.resolve()))
