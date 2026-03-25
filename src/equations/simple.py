@@ -291,7 +291,7 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 	# Write junctions
 	for j,jctrep in stateID.junctReport.items():
 		file.write('\n'+tag)
-		file.write(f'def {j}(pos,tau,critN,G,v,VI,DR,offset,label):\n')
+		file.write(f'def {j}(pos,tau,critN,G,v,VI,DR,label):\n')
 		file.write('\tcritTau = tau[critN]\n')
 		file.write('\tout = np.zeros(len(pos))\n')
 		for i in range(len(stateID.covIntervals)+1):
@@ -304,7 +304,7 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 			else:
 				file.write(f'\t\t\tif t{i} != tau[n]:\n')
 				file.write(f'\t\t\t\tt{i} = tau[n]\n')
-				file.write(f'\t\t\t\ttau0 = t{i}+offset\n\t\t\t\ttau1 = t{i}+offset+label\n')
+				file.write(f'\t\t\t\ttau0 = t{i}\n\t\t\t\ttau1 = t{i}+label\n')
 				unspliced = ''.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)+' for x in y[0]+y[1])
 				file.write(f'\t\t\t\tunspliced = {unspliced[:-1]}\n')
 				spliced = ''.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)+' for x in y[2])
@@ -320,7 +320,7 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 		else:
 			file.write(f'\t\t\tif t{i} != tau[n]:\n')
 			file.write(f'\t\t\t\tt{i} = tau[n]\n')
-			file.write(f'\t\t\t\ttau0 = t{i}+offset\n\t\t\t\ttau1 = t{i}+offset+label\n')
+			file.write(f'\t\t\t\ttau0 = t{i}\n\t\t\t\ttau1 = t{i}+label\n')
 			unspliced = ''.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)+' for x in y[0]+y[1])
 			file.write(f'\t\t\t\tunspliced = {unspliced[:-1]}\n')
 			spliced = ''.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)+' for x in y[2])
@@ -333,7 +333,7 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 
 	# Write coverage
 	file.write('\n'+tag)
-	file.write('def coverage(pos,tau,critN,G,v,VI,DR,offset,label):\n')
+	file.write('def coverage(pos,tau,critN,G,v,VI,DR,label):\n')
 	file.write('\tcritTau = tau[critN]\n')
 	file.write('\tout = np.zeros(len(pos))\n')
 	for i in range(len(stateID.covIntervals)+1):
@@ -344,7 +344,7 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 		file.write(f'\t\telif n < critN[{i+1}]:\n')
 		file.write(f'\t\t\tif t{i} != tau[n]:\n')
 		file.write(f'\t\t\t\tt{i} = tau[n]\n')
-		file.write(f'\t\t\t\ttau0 = t{i}+offset\n\t\t\t\ttau1 = t{i}+offset+label\n')
+		file.write(f'\t\t\t\ttau0 = t{i}\n\t\t\t\ttau1 = t{i}+label\n')
 		x = list(set(stateID.nascentAddCov[i]+stateID.intermediateAddCov[i]+stateID.matureAddCov[i]+stateID.pseudoCov[i]))
 		out = ''.join(f'X{j}(G,v,critTau,tau0,tau1,VI,DR)+' for j in x)
 		file.write(f'\t\t\t\tc{i} = {out[:-1]}\n')
@@ -353,7 +353,7 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 	file.write('\t\telse:\n')
 	file.write(f'\t\t\tif t{len(stateID.covIntervals)} != tau[n]:\n')
 	file.write(f'\t\t\t\tt{len(stateID.covIntervals)} = tau[n]\n')
-	file.write(f'\t\t\t\ttau0 = t{len(stateID.covIntervals)}+offset\n\t\t\t\ttau1 = t{len(stateID.covIntervals)}+offset+label\n')
+	file.write(f'\t\t\t\ttau0 = t{len(stateID.covIntervals)}\n\t\t\t\ttau1 = t{len(stateID.covIntervals)}+label\n')
 	x = list(set(stateID.nascentAddCov[-1]+stateID.intermediateAddCov[-1]+stateID.matureAddCov[-1]+stateID.pseudoCov[-1]+stateID.terminal_states))
 	out = ''.join(f'X{j}(G,v,critTau,tau0,tau1,VI,DR)+' for j in x)
 	file.write(f'\t\t\t\tc{len(stateID.covIntervals)} = {out[:-1]}\n')
