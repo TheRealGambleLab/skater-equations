@@ -288,6 +288,8 @@ class StateID:
 						continue # interval is after used cleavage site
 					elif any(s.start <= t < s.stop for s in x.subevents if s.type == 's' and s.status == 'u'):
 						continue # State has spliced out the current interval
+					elif any(s.start <= jct_stop[j] < s.stop for s in x.subevents if s.type == 's' and s.status == 'u'):
+						continue # State spliced out the 3' splice site of junction j
 					# Check if all intervening introns are spliced (i.e. t is after junction becomes eligable & junction starts after jct ends)
 					elif any([s.status == 'e' for s,k in zip(x.subevents,np.logical_and(t>=jct_stop, jct_start>=jct_stop[j])) if k]): 
 						# NOTE: any will return False if the list is empty
