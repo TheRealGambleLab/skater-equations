@@ -31,43 +31,49 @@ def compile_event(event:str,function_dir:Path)->bool:
 	# Find number of lambdas and tau
 	n_v = 1 + event.count('C') + event.count('J')
 	n_tau = 1 + event.count('F') + event.count('T') + event.count('C')
+	n_jct = ['J'+j for j in event.split('J')[1:]]
 	
 	# Create parameter array
 	Gs = np.random.random(1)[0]
 	Gb = np.random.random(1)[0]
 	vn = np.random.random(1)[0]
 	v = np.random.random(n_v)
-	critTau = np.arange(n_tau) + 0.5
-	tau = np.arange(n_tau+1)+0.6
+	tau = np.arange(n_tau+1,dtype=float)
+	critNT = np.arange(n_tau+1,dtype=int)
+	pos = np.arange(len(tau),dtype=int)
 	time = np.array([0.0,5.0,10.0,15.0,20.0,25.0,30.0,35.0,float('inf')])
 	mature = np.random.random(len(time))
 
-	# Import list of generator functions
-	generators = get_interval(event)
-
 	# Import basic functions
-	calculateVI = mod.calculateVI
+	calculateVI:Callable[[np.ndarray],np.ndarray] = mod.calculateVI
 	calculateDelta = mod.calculateDelta
-	calculateDR = mod.calculateDR
-	zeroCheck = mod.zeroCheck
+	calculateDR:Callable[[np.ndarray,np.ndarray,np.ndarray],np.ndarray] = mod.calculateDR
+	zeroCheck:Callable[[np.ndarray],bool] = mod.zeroCheck
+	cov:Callable[[np.ndarray,np.ndarray,np.ndarray,float,float,float,np.ndarray,np.ndarray,np.ndarray,np.ndarray,float,float],np.ndarray] = mod.coverage
+
+	# Import junctional functions
+	jct:list[Callable[[np.ndarray,np.ndarray,np.ndarray,float,float,float,np.ndarray,np.ndarray,np.ndarray,np.ndarray,float,float],np.ndarray]] = [getattr(mod,j) for j in n_jct]
 
 	# Compile functions
 	chk = zeroCheck(v)
 	vi = calculateVI(v)
-	delta = calculateDelta(critTau)
+	delta = calculateDelta(tau[critNT])
 	logger.debug('basic')
 
-	dr = calculateDR(v,vi,critTau)
+	dr = calculateDR(v,vi,tau[critNT])
 	if any(dr < 0) or any(dr > 1): raise CompilationError('DR')
 	logger.debug('dr')
 
-	# Import generators
-	for g in generators:
-		# Import generator and compile
-		gen_name = getattr(mod,g)
-		solution = [x for x in gen_name(Gs,Gb,vn,v,critTau,tau,time,delta,vi,dr,mature)]
-		logger.debug(g)
-	
+	# Compile coverage function
+	for i in range(len(time)):
+		c = cov(pos,tau,critNT,Gs,Gb,vn,v,delta,vi,dr,mature[i],time[i])
+	logger.debug('coverage')
+
+	# Compile junction functions
+	for j,x in zip(n_jct,jct):
+		c = x(pos,tau,critNT,Gs,Gb,vn,v,delta,vi,dr,mature[i],time[i])
+		logger.debug(f'{j}')
+
 	return True
 
 def compile_simple(event:str,function_dir:Path)->bool:

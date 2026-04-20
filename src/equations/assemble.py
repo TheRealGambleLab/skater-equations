@@ -472,7 +472,7 @@ def simplify(formula_dictionary:dict[str,str]) -> dict[str,str]:
 	# Construct the output
 	return steps
 
-def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,allFunctions:bool=True, numba_parallel:bool=False,intermediate_steps:bool=True) -> None:
+def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,allFunctions:bool=True, intermediate_steps:bool=True) -> None:
 	""" State2module converts StateID into a file with the completed equations as rolled out separate njit functions
 	flags: fullDocumentation - print abstract forms of all state functions
 	"""
@@ -497,9 +497,9 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 
 	# Initialize 
 	file.write('# Initialize \n')
-	file.write('from math import exp \n')
-	file.write('import numpy as np \n')
-	file.write('from numba import njit,prange \n')
+	file.write('from math import exp\n')
+	file.write('import numpy as np\n')
+	file.write('from numba import njit\n')
 
 	file.write('\n')
 
@@ -716,212 +716,186 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 		else:file.write(f'\treturn {Xsteady[i]}\n')
 		file.write('\n')
 	file.write('\n')
-	
-	# Write Coverage Functions
-	tempID = list(filter(lambda x: not x.isnumeric(), stateID.ID.split("J")[0]))
-	tempID.insert(0,'') # Offset
-	fID = [i for i,x in enumerate(tempID) if x == 'F'] # Needed for pseudostate tau identification
 
-	file.write('# Coverage Functions\n')
-	# Write Coverage Intervals
-	for i in range(len(stateID.covIntervals)):
-		usedStates = [str(x) for x in stateID.nascentAddCov[i]]
-		usedMat = [str(x) for x in stateID.matureAddCov[i]]
-		for j in stateID.int2jct[stateID.covIntervals[i]]:
-			for k in stateID.junctions[j]:
-				if k[0] == 'N':
-					usedStates.append(k[1:])
-				elif k[0] == 'M':
-					usedMat.append(k[1:])
-		usedStates = [*set(usedStates)]
-		usedStates.sort()
-		usedMat = [*set(usedMat)]
-		usedMat.sort()
+	# Write junction functions
+	for j,jctrep in stateID.junctReport.items():
+		file.write('\n'+tag)
+		file.write(f'def {j}(pos,tau,critN,Gs,G,vn,v,d,VI,DR,mature,time):\n')
+		file.write('\tcritTau = tau[critN]\n')
+		file.write('\tout = np.zeros(len(pos))\n')
+		file.write(f'\tfixed_states=np.ones({len(stateID.eventKey)})*np.nan\n')
+		file.write('\tif np.isinf(time):\n')
+		file.write('\t\tfor i,n in enumerate(pos):\n')
+		file.write('\t\t\tif n < critN[0]:\n\t\t\t\tout[i] = np.nan\n')
+		for i,y in enumerate(jctrep[:-1]):
+			file.write(f'\t\t\telif n < critN[{i+1}]:\n')
+			if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
+			else:
+				# Allocate arrays for each state
+				mature_negative:list[int] = []
+				mature_positive:list[int] = []
+				fixed_negative:list[int] = []
+				fixed_positive:list[int] = []
+				pseudo_negative:list[int] = []
+				pseudo_positive:list[int] = []
 
-		file.write(tag)
-		file.write(f'def n{stateID.covIntervals[i]}({passingVars},d,t,VI,DR,mature):\n')
-		# Precompute States
-		file.write(f'\tn = np.zeros({len(Nsub)})\n')
-		for j in usedStates:
-			file.write(f'\tn[{j}] = N{j}({passingVars},t,VI,DR)\n')
-		for j in usedMat:
-			file.write(f'\tn[{j}] = mature*M{j}(v,d,VI,DR)\n')
-		temp = 'np.array(['
-		cov = ''
-		for j in stateID.nascentAddCov[i]:
-			cov += f'n[{j}]+'
-		for j in stateID.matureAddCov[i]:
-			cov += f'n[{j}]+'
-		if len(cov) < 1:
-			cov = '0+'
-		temp += cov[:-1]+', '
-		for j in stateID.int2jct[stateID.covIntervals[i]]:
-			cov = ''
-			for k in stateID.junctions[j]:
-				if k[0] != 'P':
-					cov += 'n['+k[1:]+']+'
-				else:
-					cov += f'{k}({passingVars},t,critTau[{fID[int(j[1:])]}],VI,DR)+'
-			temp += cov[:-1]+', '
-		file.write(f'\treturn {temp[:-2]}])\n\n')
-	file.write('\n')
+				# Determine which states are nascent, mature, or fixed
+				for k in y[0]+y[1]:
+					if k in stateID.nascentAddCov[i]: fixed_negative.append(k)
+					elif k in stateID.matureAddCov[i]: mature_negative.append(k)
+					elif k in stateID.pseudoCov[i]: pseudo_negative.append(k)
+					# Otherwise, states are cleaved and not mature, so discarded
+				for k in y[2]:
+					if k in stateID.nascentAddCov[i]: fixed_positive.append(k)
+					elif k in stateID.matureAddCov[i]: mature_positive.append(k)
+					elif k in stateID.pseudoCov[i]: pseudo_positive.append(k)
+					# Otherwise, states are cleaved and not mature, so discarded
 
-	# Repeat for steady state
-	for i in range(len(stateID.covIntervals)):
-		usedStates = [str(x) for x in stateID.nascentAddCov[i]]
-		usedMat = [str(x) for x in stateID.matureAddCov[i]]
-		for j in stateID.int2jct[stateID.covIntervals[i]]:
-			for k in stateID.junctions[j]:
-				if k[0] == 'N':
-					usedStates.append(k[1:])
-				elif k[0] == 'M':
-					usedMat.append(k[1:])
-		usedStates = [*set(usedStates)]
-		usedStates.sort()
-		usedMat = [*set(usedMat)]
-		usedMat.sort()
+				# Loop through states that are fixed and compute them if nan
+				for k in sorted(set(fixed_negative+fixed_positive)):
+					file.write(f'\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = ssN{k}(Gs,vn,v,critTau,d,VI,DR)\n')
+				for k in sorted(set(mature_negative+mature_positive)):
+					file.write(f'\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = M{k}(v,d,VI,DR)*mature\n')
 
-		file.write(tag)
-		file.write(f'def ssn{stateID.covIntervals[i]}({passingVars},d,VI,DR,mature):\n')
-		# Precompute States
-		file.write(f'\tn = np.zeros({len(Nsub)})\n')
-		for j in usedStates:
-			file.write(f'\tn[{j}] = ssN{j}({passingVars},d,VI,DR)\n')
-		for j in usedMat:
-			file.write(f'\tn[{j}] = mature*M{j}(v,d,VI,DR)\n')
+				# Compute spliced and unspliced ratios
+				unspliced = ''.join(f'fixed_states[{k}]+' for k in fixed_negative+mature_negative)
+				unspliced += '+'.join(f'ssP{k}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for k in pseudo_negative)
+				file.write(f'\t\t\t\tunspliced = {unspliced}\n')
+				spliced = ''.join(f'fixed_states[{k}]+' for k in fixed_positive+mature_positive)
+				spliced += '+'.join(f'ssP{k}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for k in pseudo_positive)
+				file.write(f'\t\t\t\tspliced = {spliced}\n')
+				file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
+				file.write(f'\t\t\t\tif total == 0: out[i] = np.nan\n')
+				file.write(f'\t\t\t\telse: out[i] = spliced/total\n')
 		
-		temp = 'np.array(['
-		cov = ''
+		# Add terminal window
+		y = jctrep[-1]
+		i = len(stateID.covIntervals) 
+		file.write(f'\t\t\telse:\n')
+		if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
+		else:
+			# Compute spliced and unspliced ratios
+			unspliced = '+'.join(f'ssP{k}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for k in y[0]+y[1])
+			file.write(f'\t\t\t\tunspliced = {unspliced}\n')
+			spliced = '+'.join(f'ssP{k}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for k in y[2])
+			file.write(f'\t\t\t\tspliced = {spliced}\n')
+			file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
+			file.write(f'\t\t\t\tif total == 0: out[i] = np.nan\n')
+			file.write(f'\t\t\t\telse: out[i] = spliced/total\n')
+
+
+		# Handle drb released states
+		file.write('\telse:\n')
+		file.write('\t\tfor i,n in enumerate(pos):\n')
+		file.write('\t\t\tif n < critN[0]:\n\t\t\t\tout[i] = np.nan\n')
+		for i,y in enumerate(jctrep[:-1]):
+			file.write(f'\t\t\telif n < critN[{i+1}]:\n')
+			if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
+			else:
+				# Allocate arrays for each state
+				mature_negative:list[int] = []
+				mature_positive:list[int] = []
+				fixed_negative:list[int] = []
+				fixed_positive:list[int] = []
+				pseudo_negative:list[int] = []
+				pseudo_positive:list[int] = []
+
+				# Determine which states are nascent, mature, or fixed
+				for k in y[0]+y[1]:
+					if k in stateID.nascentAddCov[i]: fixed_negative.append(k)
+					elif k in stateID.matureAddCov[i]: mature_negative.append(k)
+					elif k in stateID.pseudoCov[i]: pseudo_negative.append(k)
+					# Otherwise, states are cleaved and not mature, so discarded
+				for k in y[2]:
+					if k in stateID.nascentAddCov[i]: fixed_positive.append(k)
+					elif k in stateID.matureAddCov[i]: mature_positive.append(k)
+					elif k in stateID.pseudoCov[i]: pseudo_positive.append(k)
+					# Otherwise, states are cleaved and not mature, so discarded
+
+				# Loop through states that are fixed and compute them if nan
+				for k in sorted(set(fixed_negative+fixed_positive)):
+					file.write(f'\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = N{k}(G,vn,v,critTau,time,VI,DR)\n')
+				for k in sorted(set(mature_negative+mature_positive)):
+					file.write(f'\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = M{k}(v,d,VI,DR)*mature\n')
+
+				# Compute spliced and unspliced ratios
+				unspliced = ''.join(f'fixed_states[{k}]+' for k in fixed_negative+mature_negative)
+				unspliced += '+'.join(f'P{k}(G,vn,v,critTau,time,tau[i],VI,DR)' for k in pseudo_negative)
+				file.write(f'\t\t\t\tunspliced = {unspliced}\n')
+				spliced = ''.join(f'fixed_states[{k}]+' for k in fixed_positive+mature_positive)
+				spliced += '+'.join(f'P{k}(G,vn,v,critTau,time,tau[i],VI,DR)' for k in pseudo_positive)
+				file.write(f'\t\t\t\tspliced = {spliced}\n')
+				file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
+				file.write(f'\t\t\t\tif total == 0: out[i] = np.nan\n')
+				file.write(f'\t\t\t\telse: out[i] = spliced/total\n')
+		
+		# Add terminal window
+		y = jctrep[-1]
+		i = len(stateID.covIntervals) 
+		file.write(f'\t\t\telse:\n')
+		if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
+		else:
+			# Compute spliced and unspliced ratios
+			unspliced = '+'.join(f'P{k}(G,vn,v,critTau,time,tau[i],VI,DR)' for k in y[0]+y[1])
+			file.write(f'\t\t\t\tunspliced = {unspliced}\n')
+			spliced = '+'.join(f'P{k}(G,vn,v,critTau,time,tau[i],VI,DR)' for k in y[2])
+			file.write(f'\t\t\t\tspliced = {spliced}\n')
+			file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
+			file.write(f'\t\t\t\tif total == 0: out[i] = np.nan\n')
+			file.write(f'\t\t\t\telse: out[i] = spliced/total\n')
+		file.write('\treturn out\n\n')
+
+
+	# Write coverage function
+	file.write(tag)
+	file.write(f'def coverage(pos,tau,critN,Gs,G,vn,v,d,VI,DR,mature,time):\n')
+	file.write('\tcritTau=tau[critN]\n')
+	file.write('\tout=np.zeros(len(pos))\n')
+	file.write(f'\tfixed_states=np.ones({len(stateID.eventKey)})*np.nan\n')
+	for i in range(len(stateID.covIntervals)):
+		file.write(f'\tf{i} = np.nan\n')
+	file.write('\tif np.isinf(time):\n')
+	file.write('\t\tfor i,n in enumerate(pos):\n')
+	file.write('\t\t\tif n < critN[0]: out[i] = 0\n')
+	for i,c in enumerate(stateID.covIntervals):
+		file.write(f'\t\t\telif n < critN[{i+1}]:\n')
+		file.write(f'\t\t\t\tif np.isnan(f{i}):\n')
 		for j in stateID.nascentAddCov[i]:
-			cov += f'n[{j}]+'
+			file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{j}]):fixed_states[{j}] = ssN{j}(Gs,vn,v,critTau,d,VI,DR)\n')
 		for j in stateID.matureAddCov[i]:
-			cov += f'n[{j}]+'
-		if len(cov) < 1:
-			cov = '0+'
-		temp += f'{cov[:-1]}, '
-
-		for j in stateID.int2jct[stateID.covIntervals[i]]:
-			cov = ''
-			for k in stateID.junctions[j]:
-				if k[0] != 'P':
-					cov += f'n[{k[1:]}]+'
-				else:
-					cov += f'ss{k}({passingVars},critTau[{fID[int(j[1:])]}],d,VI,DR)+'
-			temp += cov[:-1]+', '
-		file.write(f'\treturn {temp[:-2]}])\n\n')
-	file.write('\n')
-
-	### PSEUDOSTATES INTERVAL
-	file.write('# Pseudostates\n')
-
-	for i in range(len(stateID.covIntervals)):
-		file.write(tag)
-		file.write(f'def p{stateID.covIntervals[i]}({passingVars},t,tau,VI,DR):\n')
-		temp = ''
-		for j in stateID.pseudoCov[i]:
-			temp += f'P{j}({passingVars},t,tau[i],VI,DR)+'
-		if len(temp) < 1:
-			file.write('\treturn 0\n')
+			file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{j}]):fixed_states[{j}] = M{j}(v,d,VI,DR)*mature\n')
+		fixed_state_idx = stateID.nascentAddCov[i]+stateID.matureAddCov[i]
+		if len(fixed_state_idx) == 0:
+			file.write(f'\t\t\t\t\tf{i} = 0\n')
 		else:
-			file.write('\tcov = np.zeros(len(tau))\n')
-			file.write('\tfor i in range(len(tau)):\n')
-			file.write(f'\t\tcov[i] = {temp[:-1]}\n')
-			file.write('\treturn cov\n')
-		file.write('\n')
-	file.write(tag)
-	file.write(f'def pTerm({passingVars},t,tau,VI,DR):\n')
-	temp = ''
-	for j in range(len(Xsub)):
-		temp += f'P{j+n_pseudo}({passingVars},t,tau[i],VI,DR)+'
-	if len(temp) < 1:
-		file.write('\treturn 0\n')
-	else:
-		file.write('\tcov = np.zeros(len(tau))\n')
-		file.write('\tfor i in range(len(tau)):\n')
-		file.write(f'\t\tcov[i] = {temp[:-1]}\n')
-		file.write('\treturn cov\n')
-	file.write('\n')
-	for i in range(len(stateID.covIntervals)):
-		file.write(tag)
-		file.write(f'def ssp{stateID.covIntervals[i]}({passingVars},tau,d,VI,DR):\n')
-		temp = ''
-		for j in stateID.pseudoCov[i]:
-			temp += f'ssP{j}({passingVars},tau[i],d,VI,DR)+'
-		if len(temp) < 1:
-			file.write('\treturn 0\n')
+			file.write(f'\t\t\t\t\tf{i} = {'+'.join(f"fixed_states[{j}]" for j in fixed_state_idx)}\n')
+		pseudos = ''.join(f' + ssP{j}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for j in stateID.pseudoCov[i])
+		file.write(f'\t\t\t\tout[i] = f{i}{pseudos}\n')
+	file.write(f'\t\t\telse:\n')
+	pseudos = ' + '.join(f'ssP{j+n_pseudo}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for j in range(len(Xsteady)))
+	file.write(f'\t\t\t\tout[i] = {pseudos}\n')
+
+	file.write('\telse:\n')
+	file.write('\t\tfor i,n in enumerate(pos):\n')
+	file.write('\t\t\tif n < critN[0]: out[i] = 0\n')
+	for i,c in enumerate(stateID.covIntervals):
+		file.write(f'\t\t\telif n < critN[{i+1}]:\n')
+		file.write(f'\t\t\t\tif np.isnan(f{i}):\n')
+		for j in stateID.nascentAddCov[i]:
+			file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{j}]):fixed_states[{j}] = N{j}(G,vn,v,critTau,time,VI,DR)\n')
+		for j in stateID.matureAddCov[i]:
+			file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{j}]):fixed_states[{j}] = M{j}(v,d,VI,DR)*mature\n')
+		fixed_state_idx = stateID.nascentAddCov[i]+stateID.matureAddCov[i]
+		if len(fixed_state_idx) == 0:
+			file.write(f'\t\t\t\t\tf{i} = 0\n')
 		else:
-			file.write('\tcov = np.zeros(len(tau))\n')
-			file.write('\tfor i in range(len(tau)):\n')
-			file.write(f'\t\tcov[i] = {temp[:-1]}\n')
-			file.write('\treturn cov\n')
-		file.write('\n')
-	file.write(tag)
-	file.write(f'def sspTerm({passingVars},tau,d,VI,DR):\n')
-	temp = ''
-	for j in range(len(Xsteady)):
-		temp += f'ssP{j+n_pseudo}({passingVars},tau[i],d,VI,DR)+'
-	if len(temp) < 1:
-		file.write('\treturn 0\n')
-	else:
-		file.write('\tcov = np.zeros(len(tau))\n')
-		file.write('\tfor i in range(len(tau)):\n')
-		file.write(f'\t\tcov[i] = {temp[:-1]}\n')
-		file.write('\treturn cov\n')
-	file.write('\n')
-	
-	### INTERVAL ITERATORS
-	for i in range(len(stateID.covIntervals)):
-		file.write(tag)
-		file.write(f'def generator_{stateID.covIntervals[i]}(Gs,{passingVars},tau,time,d,VI,DR,mature):\n')
-		file.write('\tfor i in range(len(time[:-1])):\n')
-		file.write(f'\t\tfixed = n{stateID.covIntervals[i]}({passingVars},d,time[i],VI,DR,mature[i])\n')
-		file.write(f'\t\tpseudo = p{stateID.covIntervals[i]}({passingVars},time[i],tau,VI,DR)\n')
-		file.write('\t\tyield fixed[0]+pseudo , fixed[1:]\n')
-		file.write(f'\tfixed = ssn{stateID.covIntervals[i]}(Gs{passingVars[1:]},d,VI,DR,mature[-1])\n')
-		file.write(f'\tpseudo = ssp{stateID.covIntervals[i]}(Gs{passingVars[1:]},tau,d,VI,DR)\n')
-		file.write('\tyield fixed[0]+pseudo , fixed[1:]\n\n')
-	file.write(tag)
-	file.write(f'def generator_terminal(Gs,{passingVars},tau,time,d,VI,DR,mature):\n')
-	file.write('\tfor i in range(len(time[:-1])):\n')
-	file.write(f'\t\tpseudo = pTerm({passingVars},time[i],tau,VI,DR)\n')
-	file.write('\t\tyield pseudo , np.empty(0)\n')
-	file.write(f'\tpseudo = sspTerm(Gs{passingVars[1:]},tau,d,VI,DR)\n')
-	file.write('\tyield pseudo , np.empty(0)\n\n')
+			file.write(f'\t\t\t\t\tf{i} = {'+'.join(f"fixed_states[{j}]" for j in fixed_state_idx)}\n')
 
-	if numba_parallel:
-		### Parallelization
-		tag2 = '@njit(cache=True,parallel=True)\n'
-		file.write(tag2)
-		file.write('def parallel_d(critTau):\n')
-		file.write(f'\tout = np.zeros((len(critTau),{n_tau}))\n')
-		file.write('\tfor i in prange(len(critTau)):\n')
-		file.write('\t\tout[i] = calculateDelta(critTau[i])\n')
-		file.write('\treturn out\n\n')
+		pseudos = ''.join(f' + P{j}(G,vn,v,critTau,time,tau[i],VI,DR)' for j in stateID.pseudoCov[i])
+		file.write(f'\t\t\t\tout[i] = f{i}{pseudos}\n')
+	file.write(f'\t\t\telse:\n')
+	pseudos = ' + '.join(f'P{j+n_pseudo}(G,vn,v,critTau,time,tau[i],VI,DR)' for j in range(len(Xsteady)))
+	file.write(f'\t\t\t\tout[i] = {pseudos}\n')
+	file.write('\treturn out')
 
-		file.write(tag2)
-		file.write('def parallel_VI(v):\n')
-		file.write(f'\tout = np.zeros((len(v),{len(stateID.Veye)}))\n')
-		file.write('\tfor i in prange(len(v)):\n')
-		file.write('\t\tout[i] = calculateVI(v[i])\n')
-		file.write('\treturn out\n\n')
-
-		file.write(tag2)
-		file.write('def parallel_DR(v,critTau):\n')
-		file.write(f'\tout = np.zeros((len(v),{len(DR_list)}))\n')
-		file.write('\tfor i in prange(len(v)):\n')
-		file.write('\t\tout[i] = calculateDR(v[i],critTau[i])\n')
-		file.write('\treturn out\n\n')
-
-		for i in range(len(stateID.covIntervals)):
-			file.write(tag2)
-			file.write(f'def rss_{stateID.covIntervals[i]}(G,vn,v,critTau,tau,time,d,VI,DR,mature,contamination,coverage):\n')
-			file.write('\tn_parameter = len(G)\n')
-			file.write('\tn_timepoints = len(time)\n')
-			file.write('\trss = np.ones(n_parameter,)*np.inf\n')
-			file.write('\tfor i in prange(n_parameter):\n')
-			file.write('\t\tscore = float(0)\n')
-			file.write(f'\t\tfor j,x in zip(range(n_timepoints),generator_{stateID.covIntervals[i]}(G[i],vn[i],v[i],critTau[i],tau[i],time,d[i],VI[i],DR[i],mature[i])):\n')
-			file.write('\t\t\tscore += np.sum((coverage[j] - contamination[i][j]*coverage[0] - x[0])**2)\n')
-			file.write('\t\trss[i] = score\n')
-			file.write('\treturn rss \n\n')
 	file.close()
