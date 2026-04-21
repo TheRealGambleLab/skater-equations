@@ -623,7 +623,7 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 				if y == 'output': break
 				file.write(f'\t{y} = {z}\n')
 			file.write(f"\treturn {z}")
-		else: file.write(f'\treturn {Nsub[i]}\n')
+		else: file.write(f'\treturn {Nsub[i]}')
 		file.write('\n')
 	file.write('\n')
 
@@ -636,7 +636,7 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 		file.write(tag)
 		file.write(f'def ssN{i}({passingVars},d,VI,DR):\n')
 		if Nsteady[i] == '': #Skip states without a steady state
-			file.write('\treturn 0\n')
+			file.write('\treturn 0')
 		else:
 			if intermediate_steps:
 				for z,y in simplify({"output":Nsteady[i]}).items():
@@ -644,7 +644,7 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 					file.write(f'\t{y} = {z}\n')
 				file.write(f"\treturn {z}")
 			else:
-				file.write(f'\treturn {Nsteady[i]}\n')
+				file.write(f'\treturn {Nsteady[i]}')
 		file.write('\n')
 	file.write('\n')
 		
@@ -660,7 +660,7 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 				if y == 'output': break
 				file.write(f'\t{y} = {z}\n')
 			file.write(f"\treturn {z}")
-		else: file.write(f'\treturn {Msub[i]}\n')
+		else: file.write(f'\treturn {Msub[i]}')
 		file.write('\n')
 	file.write('\n')
 
@@ -676,7 +676,7 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 				if y == 'output': break
 				file.write(f'\t{y} = {z}\n')
 			file.write(f"\treturn {z}")
-		else: file.write(f'\treturn {Psub[i]}\n')
+		else: file.write(f'\treturn {Psub[i]}')
 		file.write('\n')
 	
 	for i in range(len(Xsub)):
@@ -689,7 +689,7 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 				if y == 'output': continue
 				file.write(f'\t{y} = {z}\n')
 			file.write(f"\treturn {z}")
-		else: file.write(f'\treturn {Xsub[i]}\n')
+		else: file.write(f'\treturn {Xsub[i]}')
 		file.write('\n')
 	file.write('\n')
 
@@ -702,7 +702,7 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 				if y == 'output': continue
 				file.write(f'\t{y} = {z}\n')
 			file.write(f"\treturn {z}")
-		else:file.write(f'\treturn {Psteady[i]}\n')
+		else:file.write(f'\treturn {Psteady[i]}')
 		file.write('\n')
 	
 	for i in range(len(Xsteady)):
@@ -713,7 +713,7 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 				if y == 'output': continue
 				file.write(f'\t{y} = {z}\n')
 			file.write(f"\treturn {z}")
-		else:file.write(f'\treturn {Xsteady[i]}\n')
+		else:file.write(f'\treturn {Xsteady[i]}')
 		file.write('\n')
 	file.write('\n')
 
@@ -759,10 +759,10 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 
 				# Compute spliced and unspliced ratios
 				unspliced = ''.join(f'fixed_states[{k}]+' for k in fixed_negative+mature_negative)
-				unspliced += '+'.join(f'ssP{k}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for k in pseudo_negative)
+				unspliced += '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for k in pseudo_negative)
 				file.write(f'\t\t\t\tunspliced = {unspliced}\n')
 				spliced = ''.join(f'fixed_states[{k}]+' for k in fixed_positive+mature_positive)
-				spliced += '+'.join(f'ssP{k}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for k in pseudo_positive)
+				spliced += '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for k in pseudo_positive)
 				file.write(f'\t\t\t\tspliced = {spliced}\n')
 				file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
 				file.write(f'\t\t\t\tif total == 0: out[i] = np.nan\n')
@@ -775,9 +775,9 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 		if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
 		else:
 			# Compute spliced and unspliced ratios
-			unspliced = '+'.join(f'ssP{k}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for k in y[0]+y[1])
+			unspliced = '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for k in y[0]+y[1])
 			file.write(f'\t\t\t\tunspliced = {unspliced}\n')
-			spliced = '+'.join(f'ssP{k}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for k in y[2])
+			spliced = '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,tau[i],d,VI,DR)' for k in y[2])
 			file.write(f'\t\t\t\tspliced = {spliced}\n')
 			file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
 			file.write(f'\t\t\t\tif total == 0: out[i] = np.nan\n')
@@ -836,18 +836,18 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 		if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
 		else:
 			# Compute spliced and unspliced ratios
-			unspliced = '+'.join(f'P{k}(G,vn,v,critTau,time,tau[i],VI,DR)' for k in y[0]+y[1])
+			unspliced = '+'.join(f'P{stateID.state2pseudo[k]}(G,vn,v,critTau,time,tau[i],VI,DR)' for k in y[0]+y[1])
 			file.write(f'\t\t\t\tunspliced = {unspliced}\n')
-			spliced = '+'.join(f'P{k}(G,vn,v,critTau,time,tau[i],VI,DR)' for k in y[2])
+			spliced = '+'.join(f'P{stateID.state2pseudo[k]}(G,vn,v,critTau,time,tau[i],VI,DR)' for k in y[2])
 			file.write(f'\t\t\t\tspliced = {spliced}\n')
 			file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
 			file.write(f'\t\t\t\tif total == 0: out[i] = np.nan\n')
 			file.write(f'\t\t\t\telse: out[i] = spliced/total\n')
-		file.write('\treturn out\n\n')
+		file.write('\treturn out')
 
 
 	# Write coverage function
-	file.write(tag)
+	file.write(f'\n\n{tag}')
 	file.write(f'def coverage(pos,tau,critN,Gs,G,vn,v,d,VI,DR,mature,time):\n')
 	file.write('\tcritTau=tau[critN]\n')
 	file.write('\tout=np.zeros(len(pos))\n')

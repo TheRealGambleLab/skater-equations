@@ -139,6 +139,13 @@ class StateID:
 				x.append(i)
 		self.pseudoCov = pseudoCov
 
+		# Save mapping of states to associated pseudostate
+		self.state2pseudo = {j[0]:i for i,j in enumerate(self.pseudoExt)}
+		counter = len(self.pseudoExt)
+		for i in self.terminal_states:
+			self.state2pseudo[i] = counter
+			counter += 1
+
 		# Junctional Coverage
 		fID = list(locate(critID, lambda x: x == 'F')) 
 		tID = list(locate(critID, lambda x: x == 'T')) 
