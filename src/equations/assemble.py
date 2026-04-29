@@ -723,6 +723,8 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 		file.write(f'def {j}(pos,tau,critN,Gs,G,vn,v,d,VI,DR,mature,time):\n')
 		file.write('\tcritTau = tau[critN]\n')
 		file.write('\tout = np.zeros(len(pos))\n')
+		for i in range(len(stateID.covIntervals)+1):
+			file.write(f'\tt{i} = np.nan\n\tc{i} = np.nan\n')
 		file.write(f'\tfixed_states=np.ones({len(stateID.eventKey)})*np.nan\n')
 		file.write('\tif np.isinf(time):\n')
 		file.write('\t\tfor i,n in enumerate(pos):\n')
@@ -731,6 +733,8 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 			file.write(f'\t\t\telif n < critN[{i+1}]:\n')
 			if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
 			else:
+				file.write(f'\t\t\t\tif t{i} != tau[n]:\n')
+				file.write(f'\t\t\t\t\tt{i} = tau[n]\n')
 				# Allocate arrays for each state
 				mature_negative:list[int] = []
 				mature_positive:list[int] = []
@@ -753,20 +757,21 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 
 				# Loop through states that are fixed and compute them if nan
 				for k in sorted(set(fixed_negative+fixed_positive)):
-					file.write(f'\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = ssN{k}(Gs,vn,v,critTau,d,VI,DR)\n')
+					file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = ssN{k}(Gs,vn,v,critTau,d,VI,DR)\n')
 				for k in sorted(set(mature_negative+mature_positive)):
-					file.write(f'\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = M{k}(v,d,VI,DR)*mature\n')
+					file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = M{k}(v,d,VI,DR)*mature\n')
 
 				# Compute spliced and unspliced ratios
 				unspliced = ''.join(f'fixed_states[{k}]+' for k in fixed_negative+mature_negative)
-				unspliced += '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,tau[n],d,VI,DR)' for k in pseudo_negative)
-				file.write(f'\t\t\t\tunspliced = {unspliced}\n')
+				unspliced += '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,t{i},d,VI,DR)' for k in pseudo_negative)
+				file.write(f'\t\t\t\t\tunspliced = {unspliced}\n')
 				spliced = ''.join(f'fixed_states[{k}]+' for k in fixed_positive+mature_positive)
-				spliced += '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,tau[n],d,VI,DR)' for k in pseudo_positive)
-				file.write(f'\t\t\t\tspliced = {spliced}\n')
-				file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
-				file.write(f'\t\t\t\tif total == 0: out[i] = np.nan\n')
-				file.write(f'\t\t\t\telse: out[i] = spliced/total\n')
+				spliced += '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,t{i},d,VI,DR)' for k in pseudo_positive)
+				file.write(f'\t\t\t\t\tspliced = {spliced}\n')
+				file.write(f'\t\t\t\t\ttotal = spliced + unspliced\n')
+				file.write(f'\t\t\t\t\tif total == 0: c{i} = np.nan\n')
+				file.write(f'\t\t\t\t\telse: c{i} = spliced/total\n')
+				file.write(f'\t\t\t\tout[i] = c{i}\n')
 		
 		# Add terminal window
 		y = jctrep[-1]
@@ -774,14 +779,17 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 		file.write(f'\t\t\telse:\n')
 		if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
 		else:
+			file.write(f'\t\t\t\tif t{i} != tau[n]:\n')
+			file.write(f'\t\t\t\t\tt{i} = tau[n]\n')
 			# Compute spliced and unspliced ratios
-			unspliced = '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,tau[n],d,VI,DR)' for k in y[0]+y[1])
-			file.write(f'\t\t\t\tunspliced = {unspliced}\n')
-			spliced = '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,tau[n],d,VI,DR)' for k in y[2])
-			file.write(f'\t\t\t\tspliced = {spliced}\n')
-			file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
-			file.write(f'\t\t\t\tif total == 0: out[i] = np.nan\n')
-			file.write(f'\t\t\t\telse: out[i] = spliced/total\n')
+			unspliced = '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,t{i},d,VI,DR)' for k in y[0]+y[1])
+			file.write(f'\t\t\t\t\tunspliced = {unspliced}\n')
+			spliced = '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,t{i},d,VI,DR)' for k in y[2])
+			file.write(f'\t\t\t\t\tspliced = {spliced}\n')
+			file.write(f'\t\t\t\t\ttotal = spliced + unspliced\n')
+			file.write(f'\t\t\t\t\tif total == 0: c{i} = np.nan\n')
+			file.write(f'\t\t\t\t\telse: c{i} = spliced/total\n')
+			file.write(f'\t\t\t\tout[i] = c{i}\n')
 
 
 		# Handle drb released states
@@ -792,6 +800,8 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 			file.write(f'\t\t\telif n < critN[{i+1}]:\n')
 			if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
 			else:
+				file.write(f'\t\t\t\tif t{i} != tau[n]:\n')
+				file.write(f'\t\t\t\t\tt{i} = tau[n]\n')
 				# Allocate arrays for each state
 				mature_negative:list[int] = []
 				mature_positive:list[int] = []
@@ -814,20 +824,21 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 
 				# Loop through states that are fixed and compute them if nan
 				for k in sorted(set(fixed_negative+fixed_positive)):
-					file.write(f'\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = N{k}(G,vn,v,critTau,time,VI,DR)\n')
+					file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = N{k}(G,vn,v,critTau,time,VI,DR)\n')
 				for k in sorted(set(mature_negative+mature_positive)):
-					file.write(f'\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = M{k}(v,d,VI,DR)*mature\n')
+					file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = M{k}(v,d,VI,DR)*mature\n')
 
 				# Compute spliced and unspliced ratios
 				unspliced = ''.join(f'fixed_states[{k}]+' for k in fixed_negative+mature_negative)
-				unspliced += '+'.join(f'P{k}(G,vn,v,critTau,time,tau[n],VI,DR)' for k in pseudo_negative)
-				file.write(f'\t\t\t\tunspliced = {unspliced}\n')
+				unspliced += '+'.join(f'P{k}(G,vn,v,critTau,time,t{i},VI,DR)' for k in pseudo_negative)
+				file.write(f'\t\t\t\t\tunspliced = {unspliced}\n')
 				spliced = ''.join(f'fixed_states[{k}]+' for k in fixed_positive+mature_positive)
-				spliced += '+'.join(f'P{k}(G,vn,v,critTau,time,tau[n],VI,DR)' for k in pseudo_positive)
-				file.write(f'\t\t\t\tspliced = {spliced}\n')
-				file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
-				file.write(f'\t\t\t\tif total == 0: out[i] = np.nan\n')
-				file.write(f'\t\t\t\telse: out[i] = spliced/total\n')
+				spliced += '+'.join(f'P{k}(G,vn,v,critTau,time,t{i},VI,DR)' for k in pseudo_positive)
+				file.write(f'\t\t\t\t\tspliced = {spliced}\n')
+				file.write(f'\t\t\t\t\ttotal = spliced + unspliced\n')
+				file.write(f'\t\t\t\t\tif total == 0: c{i} = np.nan\n')
+				file.write(f'\t\t\t\t\telse: c{i} = spliced/total\n')
+				file.write(f'\t\t\t\tout[i] = c{i}\n')
 		
 		# Add terminal window
 		y = jctrep[-1]
@@ -835,14 +846,17 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 		file.write(f'\t\t\telse:\n')
 		if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
 		else:
+			file.write(f'\t\t\t\tif t{i} != tau[n]:\n')
+			file.write(f'\t\t\t\t\tt{i} = tau[n]\n')
 			# Compute spliced and unspliced ratios
-			unspliced = '+'.join(f'P{stateID.state2pseudo[k]}(G,vn,v,critTau,time,tau[n],VI,DR)' for k in y[0]+y[1])
-			file.write(f'\t\t\t\tunspliced = {unspliced}\n')
-			spliced = '+'.join(f'P{stateID.state2pseudo[k]}(G,vn,v,critTau,time,tau[n],VI,DR)' for k in y[2])
-			file.write(f'\t\t\t\tspliced = {spliced}\n')
-			file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
-			file.write(f'\t\t\t\tif total == 0: out[i] = np.nan\n')
-			file.write(f'\t\t\t\telse: out[i] = spliced/total\n')
+			unspliced = '+'.join(f'P{stateID.state2pseudo[k]}(G,vn,v,critTau,time,t{i},VI,DR)' for k in y[0]+y[1])
+			file.write(f'\t\t\t\t\tunspliced = {unspliced}\n')
+			spliced = '+'.join(f'P{stateID.state2pseudo[k]}(G,vn,v,critTau,time,t{i},VI,DR)' for k in y[2])
+			file.write(f'\t\t\t\t\tspliced = {spliced}\n')
+			file.write(f'\t\t\t\t\ttotal = spliced + unspliced\n')
+			file.write(f'\t\t\t\t\tif total == 0: c{i} = np.nan\n')
+			file.write(f'\t\t\t\t\telse: c{i} = spliced/total\n')
+			file.write(f'\t\t\t\tout[i] = c{i}\n')
 		file.write('\treturn out')
 
 
