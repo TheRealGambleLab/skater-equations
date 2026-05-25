@@ -149,7 +149,7 @@ def compile(event:str,function_dir:Path,write_event:bool,simple:bool,max_splice:
 			# Check if module has cleavage in conflict with splicing
 			s = ''.join(event.split('C')[1:])
 			if 'F' in s or 'T' in s: return False
-			if event.count('J') > max_splice: return False
+		if event.count('J') > max_splice: return False
 		stateID = stateParse(event,merge_cps = not simple)
 		logger.debug('parsed')
 		if simple:
