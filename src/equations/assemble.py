@@ -472,6 +472,71 @@ def simplify(formula_dictionary:dict[str,str]) -> dict[str,str]:
 	# Construct the output
 	return steps
 
+def assemble_junction_groups(stateID:StateID,y:list[list[int]],interval_idx:int) -> tuple[list[int],list[int],list[int],list[int],list[int],list[int]]:
+	mature_negative:list[int] = []
+	mature_positive:list[int] = []
+	fixed_negative:list[int] = []
+	fixed_positive:list[int] = []
+	pseudo_negative:list[int] = []
+	pseudo_positive:list[int] = []
+
+	for k in y[0]+y[1]:
+		if k in stateID.nascentAddCov[interval_idx]: fixed_negative.append(k)
+		elif k in stateID.matureAddCov[interval_idx]: mature_negative.append(k)
+		elif k in stateID.pseudoCov[interval_idx]: pseudo_negative.append(k)
+		# Otherwise, states are cleaved and not mature, so discarded
+	for k in y[2]:
+		if k in stateID.nascentAddCov[interval_idx]: fixed_positive.append(k)
+		elif k in stateID.matureAddCov[interval_idx]: mature_positive.append(k)
+		elif k in stateID.pseudoCov[interval_idx]: pseudo_positive.append(k)
+		# Otherwise, states are cleaved and not mature, so discarded
+
+	return mature_negative,mature_positive,fixed_negative,fixed_positive,pseudo_negative,pseudo_positive
+
+def write_junction_calc(stateID:StateID,y:list[list[int]],interval_idx:int,suffix:str,indent:str,steady_state:bool,terminal:bool=False) -> str:
+	cache_tau = f't{interval_idx}{suffix}'
+	cache_c = f'c{interval_idx}{suffix}'
+	out:list[str] = []
+	if len(y[0]+y[1]+y[2]) == 0:
+		return f'{indent}out[i] = np.nan\n'
+
+	out.append(f'{indent}if {cache_tau} != tau[n]:\n')
+	out.append(f'{indent}\t{cache_tau} = tau[n]\n')
+
+	if terminal:
+		if steady_state:
+			unspliced_terms = [f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,{cache_tau},d,VI,DR)' for k in y[0]+y[1]]
+			spliced_terms = [f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,{cache_tau},d,VI,DR)' for k in y[2]]
+		else:
+			unspliced_terms = [f'P{stateID.state2pseudo[k]}(G,vn,v,critTau,time,{cache_tau},VI,DR)' for k in y[0]+y[1]]
+			spliced_terms = [f'P{stateID.state2pseudo[k]}(G,vn,v,critTau,time,{cache_tau},VI,DR)' for k in y[2]]
+	else:
+		mature_negative,mature_positive,fixed_negative,fixed_positive,pseudo_negative,pseudo_positive = assemble_junction_groups(stateID,y,interval_idx)
+		for k in sorted(set(fixed_negative+fixed_positive)):
+			if steady_state:
+				out.append(f'{indent}\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = ssN{k}(Gs,vn,v,critTau,d,VI,DR)\n')
+			else:
+				out.append(f'{indent}\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = N{k}(G,vn,v,critTau,time,VI,DR)\n')
+		for k in sorted(set(mature_negative+mature_positive)):
+			out.append(f'{indent}\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = M{k}(v,d,VI,DR)*mature\n')
+
+		unspliced_terms = [f'fixed_states[{k}]' for k in fixed_negative+mature_negative]
+		spliced_terms = [f'fixed_states[{k}]' for k in fixed_positive+mature_positive]
+		if steady_state:
+			unspliced_terms.extend(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,{cache_tau},d,VI,DR)' for k in pseudo_negative)
+			spliced_terms.extend(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,{cache_tau},d,VI,DR)' for k in pseudo_positive)
+		else:
+			unspliced_terms.extend(f'P{k}(G,vn,v,critTau,time,{cache_tau},VI,DR)' for k in pseudo_negative)
+			spliced_terms.extend(f'P{k}(G,vn,v,critTau,time,{cache_tau},VI,DR)' for k in pseudo_positive)
+
+	out.append(f'{indent}\tunspliced = {"+".join(unspliced_terms) or "0.0"}\n')
+	out.append(f'{indent}\tspliced = {"+".join(spliced_terms) or "0.0"}\n')
+	out.append(f'{indent}\ttotal = spliced + unspliced\n')
+	out.append(f'{indent}\tif total <= 0: {cache_c} = np.nan\n')
+	out.append(f'{indent}\telse: {cache_c} = spliced/total\n')
+	out.append(f'{indent}out[i] = {cache_c}\n')
+	return ''.join(out)
+
 def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,allFunctions:bool=True, intermediate_steps:bool=True) -> None:
 	""" State2module converts StateID into a file with the completed equations as rolled out separate njit functions
 	flags: fullDocumentation - print abstract forms of all state functions
@@ -653,8 +718,6 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 	for i in range(len(Msub)):
 		file.write(tag)
 		file.write(f'def M{stateID.mRNA[i]}(v,d,VI,DR):\n')
-		for x in Mchecks[i]:
-			file.write(f'	{x}\n')
 		if intermediate_steps:
 			for z,y in simplify({"output":Msub[i]}).items():
 				if y == 'output': break
@@ -719,77 +782,43 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 
 	# Write junction functions
 	for j,jctrep in stateID.junctReport.items():
+		relaxed_jctrep = stateID.junctReportRelaxed[j]
+		jct_stop_idx = stateID.jctStopIdx[j]
 		file.write('\n'+tag)
-		file.write(f'def {j}(pos,tau,critN,Gs,G,vn,v,d,VI,DR,mature,time):\n')
+		file.write(f'def {j}(pos,tau,critN,Gs,G,vn,v,d,VI,DR,mature,time,spliceout_distance=-1):\n')
 		file.write('\tcritTau = tau[critN]\n')
 		file.write('\tout = np.zeros(len(pos))\n')
 		for i in range(len(stateID.covIntervals)+1):
 			file.write(f'\tt{i} = np.nan\n\tc{i} = np.nan\n')
+			if jctrep[i] != relaxed_jctrep[i]:
+				file.write(f'\tt{i}r = np.nan\n\tc{i}r = np.nan\n')
 		file.write(f'\tfixed_states=np.ones({len(stateID.eventKey)})*np.nan\n')
 		file.write('\tif np.isinf(time):\n')
 		file.write('\t\tfor i,n in enumerate(pos):\n')
 		file.write('\t\t\tif n < critN[0]:\n\t\t\t\tout[i] = np.nan\n')
 		for i,y in enumerate(jctrep[:-1]):
+			relaxed_y = relaxed_jctrep[i]
 			file.write(f'\t\t\telif n < critN[{i+1}]:\n')
-			if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
+			if y == relaxed_y:
+				file.write(write_junction_calc(stateID,y,i,'','\t\t\t\t',True))
 			else:
-				file.write(f'\t\t\t\tif t{i} != tau[n]:\n')
-				file.write(f'\t\t\t\t\tt{i} = tau[n]\n')
-				# Allocate arrays for each state
-				mature_negative:list[int] = []
-				mature_positive:list[int] = []
-				fixed_negative:list[int] = []
-				fixed_positive:list[int] = []
-				pseudo_negative:list[int] = []
-				pseudo_positive:list[int] = []
-
-				# Determine which states are nascent, mature, or fixed
-				for k in y[0]+y[1]:
-					if k in stateID.nascentAddCov[i]: fixed_negative.append(k)
-					elif k in stateID.matureAddCov[i]: mature_negative.append(k)
-					elif k in stateID.pseudoCov[i]: pseudo_negative.append(k)
-					# Otherwise, states are cleaved and not mature, so discarded
-				for k in y[2]:
-					if k in stateID.nascentAddCov[i]: fixed_positive.append(k)
-					elif k in stateID.matureAddCov[i]: mature_positive.append(k)
-					elif k in stateID.pseudoCov[i]: pseudo_positive.append(k)
-					# Otherwise, states are cleaved and not mature, so discarded
-
-				# Loop through states that are fixed and compute them if nan
-				for k in sorted(set(fixed_negative+fixed_positive)):
-					file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = ssN{k}(Gs,vn,v,critTau,d,VI,DR)\n')
-				for k in sorted(set(mature_negative+mature_positive)):
-					file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = M{k}(v,d,VI,DR)*mature\n')
-
-				# Compute spliced and unspliced ratios
-				unspliced = ''.join(f'fixed_states[{k}]+' for k in fixed_negative+mature_negative)
-				unspliced += '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,t{i},d,VI,DR)' for k in pseudo_negative)
-				file.write(f'\t\t\t\t\tunspliced = {unspliced}\n')
-				spliced = ''.join(f'fixed_states[{k}]+' for k in fixed_positive+mature_positive)
-				spliced += '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,t{i},d,VI,DR)' for k in pseudo_positive)
-				file.write(f'\t\t\t\t\tspliced = {spliced}\n')
-				file.write(f'\t\t\t\t\ttotal = spliced + unspliced\n')
-				file.write(f'\t\t\t\t\tif total == 0: c{i} = np.nan\n')
-				file.write(f'\t\t\t\t\telse: c{i} = spliced/total\n')
-				file.write(f'\t\t\t\tout[i] = c{i}\n')
+				file.write(f'\t\t\t\tif 0 <= n - critN[{jct_stop_idx}] <= spliceout_distance:\n')
+				file.write(write_junction_calc(stateID,relaxed_y,i,'r','\t\t\t\t\t',True))
+				file.write('\t\t\t\telse:\n')
+				file.write(write_junction_calc(stateID,y,i,'','\t\t\t\t\t',True))
 		
 		# Add terminal window
 		y = jctrep[-1]
+		relaxed_y = relaxed_jctrep[-1]
 		i = len(stateID.covIntervals) 
 		file.write(f'\t\t\telse:\n')
-		if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
+		if y == relaxed_y:
+			file.write(write_junction_calc(stateID,y,i,'','\t\t\t\t',True,True))
 		else:
-			file.write(f'\t\t\t\tif t{i} != tau[n]:\n')
-			file.write(f'\t\t\t\t\tt{i} = tau[n]\n')
-			# Compute spliced and unspliced ratios
-			unspliced = '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,t{i},d,VI,DR)' for k in y[0]+y[1])
-			file.write(f'\t\t\t\t\tunspliced = {unspliced}\n')
-			spliced = '+'.join(f'ssP{stateID.state2pseudo[k]}(Gs,vn,v,critTau,t{i},d,VI,DR)' for k in y[2])
-			file.write(f'\t\t\t\t\tspliced = {spliced}\n')
-			file.write(f'\t\t\t\t\ttotal = spliced + unspliced\n')
-			file.write(f'\t\t\t\t\tif total == 0: c{i} = np.nan\n')
-			file.write(f'\t\t\t\t\telse: c{i} = spliced/total\n')
-			file.write(f'\t\t\t\tout[i] = c{i}\n')
+			file.write(f'\t\t\t\tif 0 <= n - critN[{jct_stop_idx}] <= spliceout_distance:\n')
+			file.write(write_junction_calc(stateID,relaxed_y,i,'r','\t\t\t\t\t',True,True))
+			file.write('\t\t\t\telse:\n')
+			file.write(write_junction_calc(stateID,y,i,'','\t\t\t\t\t',True,True))
 
 
 		# Handle drb released states
@@ -797,66 +826,28 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 		file.write('\t\tfor i,n in enumerate(pos):\n')
 		file.write('\t\t\tif n < critN[0]:\n\t\t\t\tout[i] = np.nan\n')
 		for i,y in enumerate(jctrep[:-1]):
+			relaxed_y = relaxed_jctrep[i]
 			file.write(f'\t\t\telif n < critN[{i+1}]:\n')
-			if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
+			if y == relaxed_y:
+				file.write(write_junction_calc(stateID,y,i,'','\t\t\t\t',False))
 			else:
-				file.write(f'\t\t\t\tif t{i} != tau[n]:\n')
-				file.write(f'\t\t\t\t\tt{i} = tau[n]\n')
-				# Allocate arrays for each state
-				mature_negative:list[int] = []
-				mature_positive:list[int] = []
-				fixed_negative:list[int] = []
-				fixed_positive:list[int] = []
-				pseudo_negative:list[int] = []
-				pseudo_positive:list[int] = []
-
-				# Determine which states are nascent, mature, or fixed
-				for k in y[0]+y[1]:
-					if k in stateID.nascentAddCov[i]: fixed_negative.append(k)
-					elif k in stateID.matureAddCov[i]: mature_negative.append(k)
-					elif k in stateID.pseudoCov[i]: pseudo_negative.append(k)
-					# Otherwise, states are cleaved and not mature, so discarded
-				for k in y[2]:
-					if k in stateID.nascentAddCov[i]: fixed_positive.append(k)
-					elif k in stateID.matureAddCov[i]: mature_positive.append(k)
-					elif k in stateID.pseudoCov[i]: pseudo_positive.append(k)
-					# Otherwise, states are cleaved and not mature, so discarded
-
-				# Loop through states that are fixed and compute them if nan
-				for k in sorted(set(fixed_negative+fixed_positive)):
-					file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = N{k}(G,vn,v,critTau,time,VI,DR)\n')
-				for k in sorted(set(mature_negative+mature_positive)):
-					file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{k}]):fixed_states[{k}] = M{k}(v,d,VI,DR)*mature\n')
-
-				# Compute spliced and unspliced ratios
-				unspliced = ''.join(f'fixed_states[{k}]+' for k in fixed_negative+mature_negative)
-				unspliced += '+'.join(f'P{k}(G,vn,v,critTau,time,t{i},VI,DR)' for k in pseudo_negative)
-				file.write(f'\t\t\t\t\tunspliced = {unspliced}\n')
-				spliced = ''.join(f'fixed_states[{k}]+' for k in fixed_positive+mature_positive)
-				spliced += '+'.join(f'P{k}(G,vn,v,critTau,time,t{i},VI,DR)' for k in pseudo_positive)
-				file.write(f'\t\t\t\t\tspliced = {spliced}\n')
-				file.write(f'\t\t\t\t\ttotal = spliced + unspliced\n')
-				file.write(f'\t\t\t\t\tif total == 0: c{i} = np.nan\n')
-				file.write(f'\t\t\t\t\telse: c{i} = spliced/total\n')
-				file.write(f'\t\t\t\tout[i] = c{i}\n')
+				file.write(f'\t\t\t\tif 0 <= n - critN[{jct_stop_idx}] <= spliceout_distance:\n')
+				file.write(write_junction_calc(stateID,relaxed_y,i,'r','\t\t\t\t\t',False))
+				file.write('\t\t\t\telse:\n')
+				file.write(write_junction_calc(stateID,y,i,'','\t\t\t\t\t',False))
 		
 		# Add terminal window
 		y = jctrep[-1]
+		relaxed_y = relaxed_jctrep[-1]
 		i = len(stateID.covIntervals) 
 		file.write(f'\t\t\telse:\n')
-		if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
+		if y == relaxed_y:
+			file.write(write_junction_calc(stateID,y,i,'','\t\t\t\t',False,True))
 		else:
-			file.write(f'\t\t\t\tif t{i} != tau[n]:\n')
-			file.write(f'\t\t\t\t\tt{i} = tau[n]\n')
-			# Compute spliced and unspliced ratios
-			unspliced = '+'.join(f'P{stateID.state2pseudo[k]}(G,vn,v,critTau,time,t{i},VI,DR)' for k in y[0]+y[1])
-			file.write(f'\t\t\t\t\tunspliced = {unspliced}\n')
-			spliced = '+'.join(f'P{stateID.state2pseudo[k]}(G,vn,v,critTau,time,t{i},VI,DR)' for k in y[2])
-			file.write(f'\t\t\t\t\tspliced = {spliced}\n')
-			file.write(f'\t\t\t\t\ttotal = spliced + unspliced\n')
-			file.write(f'\t\t\t\t\tif total == 0: c{i} = np.nan\n')
-			file.write(f'\t\t\t\t\telse: c{i} = spliced/total\n')
-			file.write(f'\t\t\t\tout[i] = c{i}\n')
+			file.write(f'\t\t\t\tif 0 <= n - critN[{jct_stop_idx}] <= spliceout_distance:\n')
+			file.write(write_junction_calc(stateID,relaxed_y,i,'r','\t\t\t\t\t',False,True))
+			file.write('\t\t\t\telse:\n')
+			file.write(write_junction_calc(stateID,y,i,'','\t\t\t\t\t',False,True))
 		file.write('\treturn out')
 
 

@@ -146,6 +146,25 @@ def funcSub(path,veye,state_tau):
 
 	return f'({compString})',zeroError
 
+def write_junction(y:list[list[int]], interval_idx:int, suffix:str, indent:str) -> str:
+	cache_tau = f't{interval_idx}{suffix}'
+	cache_c = f'c{interval_idx}{suffix}'
+	out:list[str] = []
+	if len(y[0]+y[1]+y[2]) == 0:
+		return f'{indent}out[i] = np.nan\n'
+	out.append(f'{indent}if {cache_tau} != tau[n]:\n')
+	out.append(f'{indent}\t{cache_tau} = tau[n]\n')
+	out.append(f'{indent}\ttau0 = {cache_tau}\n{indent}\ttau1 = {cache_tau}+label\n')
+	unspliced = '+'.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)' for x in y[0]+y[1])
+	spliced = '+'.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)' for x in y[2])
+	out.append(f'{indent}\tunspliced = {unspliced or "0.0"}\n')
+	out.append(f'{indent}\tspliced = {spliced or "0.0"}\n')
+	out.append(f'{indent}\ttotal = spliced + unspliced\n')
+	out.append(f'{indent}\tif total <= 0: {cache_c} = np.nan\n')
+	out.append(f'{indent}\telse: {cache_c} = spliced/total\n')
+	out.append(f'{indent}out[i] = {cache_c}\n')
+	return ''.join(out)
+
 def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True,separate_functions:bool=True) -> None:
 	""" State2module converts StateID into a file with the completed equations as rolled out separate njit functions
 	flags: fullDocumentation - print abstract forms of all state functions
@@ -290,45 +309,39 @@ def simple2module(stateID:StateID,function_dir:Path,intermediate_steps:bool=True
 	
 	# Write junctions
 	for j,jctrep in stateID.junctReport.items():
+		relaxed_jctrep = stateID.junctReportRelaxed[j]
+		jct_stop_idx = stateID.jctStopIdx[j]
 		file.write('\n'+tag)
-		file.write(f'def {j}(pos,tau,critN,G,v,VI,DR,label):\n')
+		file.write(f'def {j}(pos,tau,critN,G,v,VI,DR,label,spliceout_distance=-1):\n')
 		file.write('\tcritTau = tau[critN]\n')
 		file.write('\tout = np.zeros(len(pos))\n')
 		for i in range(len(stateID.covIntervals)+1):
 			file.write(f'\tt{i} = np.nan\n\tc{i} = np.nan\n')
+			if jctrep[i] != relaxed_jctrep[i]:
+				file.write(f'\tt{i}r = np.nan\n\tc{i}r = np.nan\n')
 		file.write('\tfor i,n in enumerate(pos):\n')
 		file.write('\t\tif n < critN[0]:\n\t\t\tout[i] = np.nan\n')
 		for i,y in enumerate(jctrep[:-1]):
+			relaxed_y = relaxed_jctrep[i]
 			file.write(f'\t\telif n < critN[{i+1}]:\n')
-			if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\tout[i] = np.nan\n')
+			if y == relaxed_y:
+				file.write(write_junction(y, i, '', '\t\t\t'))
 			else:
-				file.write(f'\t\t\tif t{i} != tau[n]:\n')
-				file.write(f'\t\t\t\tt{i} = tau[n]\n')
-				file.write(f'\t\t\t\ttau0 = t{i}\n\t\t\t\ttau1 = t{i}+label\n')
-				unspliced = ''.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)+' for x in y[0]+y[1])
-				file.write(f'\t\t\t\tunspliced = {unspliced[:-1]}\n')
-				spliced = ''.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)+' for x in y[2])
-				file.write(f'\t\t\t\tspliced = {spliced[:-1]}\n')
-				file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
-				file.write(f'\t\t\t\tif total == 0: c{i} = np.nan\n')
-				file.write(f'\t\t\t\telse: c{i} = spliced/total\n')
-				file.write(f'\t\t\tout[i] = c{i}\n')
+				file.write(f'\t\t\tif 0 <= n - critN[{jct_stop_idx}] <= spliceout_distance:\n')
+				file.write(write_junction(relaxed_y, i, 'r', '\t\t\t\t'))
+				file.write('\t\t\telse:\n')
+				file.write(write_junction(y, i, '', '\t\t\t\t'))
 		y = jctrep[-1]
+		relaxed_y = relaxed_jctrep[-1]
 		i = len(stateID.covIntervals)
 		file.write(f'\t\telse:\n')
-		if len(y[0]+y[1]+y[2]) == 0: file.write(f'\t\t\t\tout[i] = np.nan\n')
+		if y == relaxed_y:
+			file.write(write_junction(y, i, '', '\t\t\t'))
 		else:
-			file.write(f'\t\t\tif t{i} != tau[n]:\n')
-			file.write(f'\t\t\t\tt{i} = tau[n]\n')
-			file.write(f'\t\t\t\ttau0 = t{i}\n\t\t\t\ttau1 = t{i}+label\n')
-			unspliced = ''.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)+' for x in y[0]+y[1])
-			file.write(f'\t\t\t\tunspliced = {unspliced[:-1]}\n')
-			spliced = ''.join(f'X{x}(G,v,critTau,tau0,tau1,VI,DR)+' for x in y[2])
-			file.write(f'\t\t\t\tspliced = {spliced[:-1]}\n')
-			file.write(f'\t\t\t\ttotal = spliced + unspliced\n')
-			file.write(f'\t\t\t\tif total == 0: c{i} = np.nan\n')
-			file.write(f'\t\t\t\telse: c{i} = spliced/total\n')
-			file.write(f'\t\t\tout[i] = c{i}\n')
+			file.write(f'\t\t\tif 0 <= n - critN[{jct_stop_idx}] <= spliceout_distance:\n')
+			file.write(write_junction(relaxed_y, i, 'r', '\t\t\t\t'))
+			file.write('\t\t\telse:\n')
+			file.write(write_junction(y, i, '', '\t\t\t\t'))
 		file.write('\treturn out\n')
 
 	# Write coverage

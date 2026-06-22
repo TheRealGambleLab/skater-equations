@@ -156,10 +156,12 @@ class StateID:
 
 		# Find which positions may inform on junctional status
 		junctReport:dict[str,list[list[list[int]]]] = {'J'+j:[[[],[],[]] for _ in critID] for j in jID}
+		junctReportRelaxed:dict[str,list[list[list[int]]]] = {'J'+j:[[[],[],[]] for _ in critID] for j in jID}
 		
 		# Find the time for each junction AND the time of the next downstream junction that does not conflict with current junction
 		jct_start = np.array([fID[int(jct.split('_')[0])] for jct in jID])
 		jct_stop = np.array([tID[int(jct.split('_')[1])] for jct in jID])
+		jct_stop_idx = {'J'+j:int(jct_stop[i]) for i,j in enumerate(jID)}
 		
 		# Find the stop times for each state
 		state_time_bounds = list(set([x.time for x in stateEvents]))
@@ -206,12 +208,17 @@ class StateID:
 					elif any(s.start <= jct_stop[j] < s.stop for s in x.subevents if s.type == 's' and s.status == 'u'):
 						continue # State spliced out the 3' splice site of junction j
 					# Check if all intervening introns are spliced (i.e. t is after junction becomes eligable & junction starts after jct ends)
-					elif any([s.status == 'e' for s,k in zip(x.subevents,np.logical_and(t>=jct_stop, jct_start>=jct_stop[j])) if k]): 
+					intervening_unspliced = any([s.status == 'e' for s,k in zip(x.subevents,np.logical_and(t>=jct_stop, jct_start>=jct_stop[j])) if k])
+					if intervening_unspliced:
 						# NOTE: any will return False if the list is empty
-						continue
-					else: junctReport['J'+jID[j]][t][status_idx].append(i)
+						junctReportRelaxed['J'+jID[j]][t][status_idx].append(i)
+					else:
+						junctReport['J'+jID[j]][t][status_idx].append(i)
+						junctReportRelaxed['J'+jID[j]][t][status_idx].append(i)
 					
 		self.junctReport = junctReport
+		self.junctReportRelaxed = junctReportRelaxed
+		self.jctStopIdx = jct_stop_idx
 
 class Subevent:
 	def __init__(self, start:int, stop:int, type:str, v:int, status:str = 'n'):
