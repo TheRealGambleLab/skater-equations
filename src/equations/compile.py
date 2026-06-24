@@ -52,7 +52,7 @@ def compile_event(event:str,function_dir:Path)->bool:
 	cov:Callable[[np.ndarray,np.ndarray,np.ndarray,float,float,float,np.ndarray,np.ndarray,np.ndarray,np.ndarray,float,float],np.ndarray] = mod.coverage
 
 	# Import junctional functions
-	jct:list[Callable[[np.ndarray,np.ndarray,np.ndarray,float,float,float,np.ndarray,np.ndarray,np.ndarray,np.ndarray,float,float],np.ndarray]] = [getattr(mod,j) for j in n_jct]
+	jct:list[Callable[[np.ndarray,np.ndarray,np.ndarray,float,float,float,np.ndarray,np.ndarray,np.ndarray,np.ndarray,float,float,int],np.ndarray]] = [getattr(mod,j) for j in n_jct]
 
 	# Compile functions
 	chk = zeroCheck(v)
@@ -71,7 +71,8 @@ def compile_event(event:str,function_dir:Path)->bool:
 
 	# Compile junction functions
 	for j,x in zip(n_jct,jct):
-		c = x(pos,tau,critNT,Gs,Gb,vn,v,delta,vi,dr,mature[i],time[i])
+		c = x(pos,tau,critNT,Gs,Gb,vn,v,delta,vi,dr,mature[i],time[i],-1)
+		c = x(pos,tau,critNT,Gs,Gb,vn,v,delta,vi,dr,mature[i],time[i],len(tau))
 		logger.debug(f'{j}')
 
 	return True
@@ -105,7 +106,7 @@ def compile_simple(event:str,function_dir:Path)->bool:
 	f_x:list[Callable[[float,np.ndarray,np.ndarray,float,float,np.ndarray,np.ndarray],float]] = [getattr(mod,f'X{i}') for i in range(len(mod.states))]
 
 	# Import junctional functions
-	jct:list[Callable[[np.ndarray,np.ndarray,np.ndarray,float,np.ndarray,np.ndarray,np.ndarray,float],np.ndarray]] = [getattr(mod,j) for j in n_jct]
+	jct:list[Callable[[np.ndarray,np.ndarray,np.ndarray,float,np.ndarray,np.ndarray,np.ndarray,float,int],np.ndarray]] = [getattr(mod,j) for j in n_jct]
 
 	# Compile function
 	chk = zeroCheck(v)
@@ -131,7 +132,8 @@ def compile_simple(event:str,function_dir:Path)->bool:
 
 	# Compile junction functions
 	for j,x in zip(n_jct,jct):
-		c = x(pos,tau,critNT,g,v,vi,dr,5.0)
+		c = x(pos,tau,critNT,g,v,vi,dr,5.0,-1)
+		c = x(pos,tau,critNT,g,v,vi,dr,5.0,len(tau))
 		logger.debug(f'{j}')
 
 	return True
