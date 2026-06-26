@@ -479,16 +479,17 @@ def assemble_junction_groups(stateID:StateID,y:list[list[int]],interval_idx:int)
 	fixed_positive:list[int] = []
 	pseudo_negative:list[int] = []
 	pseudo_positive:list[int] = []
+	active_pseudos = set(stateID.pseudoCov[interval_idx])
 
 	for k in y[0]+y[1]:
 		if k in stateID.nascentAddCov[interval_idx]: fixed_negative.append(k)
 		elif k in stateID.matureAddCov[interval_idx]: mature_negative.append(k)
-		elif k in stateID.pseudoCov[interval_idx]: pseudo_negative.append(k)
+		elif stateID.state2pseudo.get(k) in active_pseudos: pseudo_negative.append(k)
 		# Otherwise, states are cleaved and not mature, so discarded
 	for k in y[2]:
 		if k in stateID.nascentAddCov[interval_idx]: fixed_positive.append(k)
 		elif k in stateID.matureAddCov[interval_idx]: mature_positive.append(k)
-		elif k in stateID.pseudoCov[interval_idx]: pseudo_positive.append(k)
+		elif stateID.state2pseudo.get(k) in active_pseudos: pseudo_positive.append(k)
 		# Otherwise, states are cleaved and not mature, so discarded
 
 	return mature_negative,mature_positive,fixed_negative,fixed_positive,pseudo_negative,pseudo_positive
