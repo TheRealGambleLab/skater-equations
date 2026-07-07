@@ -860,48 +860,65 @@ def state2module(stateID:StateID,function_dir:Path,fullDocumentation:bool=False,
 	file.write(f'\tfixed_states=np.ones({len(stateID.eventKey)})*np.nan\n')
 	for i in range(len(stateID.covIntervals)):
 		file.write(f'\tf{i} = np.nan\n')
+	for i in range(len(stateID.covIntervals)+1):
+		file.write(f'\tt{i} = np.nan\n')
+		file.write(f'\tc{i} = np.nan\n')
 	file.write('\tif np.isinf(time):\n')
 	file.write('\t\tfor i,n in enumerate(pos):\n')
 	file.write('\t\t\tif n < critN[0]: out[i] = 0\n')
 	for i,c in enumerate(stateID.covIntervals):
 		file.write(f'\t\t\telif n < critN[{i+1}]:\n')
-		file.write(f'\t\t\t\tif np.isnan(f{i}):\n')
+		file.write(f'\t\t\t\tif t{i} != tau[n]:\n')
+		file.write(f'\t\t\t\t\tt{i} = tau[n]\n')
+		file.write(f'\t\t\t\t\tif np.isnan(f{i}):\n')
 		for j in stateID.nascentAddCov[i]:
-			file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{j}]):fixed_states[{j}] = ssN{j}(Gs,vn,v,critTau,d,VI,DR)\n')
+			file.write(f'\t\t\t\t\t\tif np.isnan(fixed_states[{j}]):fixed_states[{j}] = ssN{j}(Gs,vn,v,critTau,d,VI,DR)\n')
 		for j in stateID.matureAddCov[i]:
-			file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{j}]):fixed_states[{j}] = M{j}(v,d,VI,DR)*mature\n')
+			file.write(f'\t\t\t\t\t\tif np.isnan(fixed_states[{j}]):fixed_states[{j}] = M{j}(v,d,VI,DR)*mature\n')
 		fixed_state_idx = stateID.nascentAddCov[i]+stateID.matureAddCov[i]
 		if len(fixed_state_idx) == 0:
-			file.write(f'\t\t\t\t\tf{i} = 0\n')
+			file.write(f'\t\t\t\t\t\tf{i} = 0\n')
 		else:
-			file.write(f'\t\t\t\t\tf{i} = {'+'.join(f"fixed_states[{j}]" for j in fixed_state_idx)}\n')
-		pseudos = ''.join(f' + ssP{j}(Gs,vn,v,critTau,tau[n],d,VI,DR)' for j in stateID.pseudoCov[i])
-		file.write(f'\t\t\t\tout[i] = f{i}{pseudos}\n')
+			file.write(f'\t\t\t\t\t\tf{i} = {'+'.join(f"fixed_states[{j}]" for j in fixed_state_idx)}\n')
+		pseudos = ''.join(f' + ssP{j}(Gs,vn,v,critTau,t{i},d,VI,DR)' for j in stateID.pseudoCov[i])
+		file.write(f'\t\t\t\t\tc{i} = f{i}{pseudos}\n')
+		file.write(f'\t\t\t\tout[i] = c{i}\n')
 	file.write(f'\t\t\telse:\n')
-	pseudos = ' + '.join(f'ssP{j+n_pseudo}(Gs,vn,v,critTau,tau[n],d,VI,DR)' for j in range(len(Xsteady)))
-	file.write(f'\t\t\t\tout[i] = {pseudos}\n')
+	terminal_idx = len(stateID.covIntervals)
+	file.write(f'\t\t\t\tif t{terminal_idx} != tau[n]:\n')
+	file.write(f'\t\t\t\t\tt{terminal_idx} = tau[n]\n')
+	pseudos = ' + '.join(f'ssP{j+n_pseudo}(Gs,vn,v,critTau,t{terminal_idx},d,VI,DR)' for j in range(len(Xsteady)))
+	file.write(f'\t\t\t\t\tc{terminal_idx} = {pseudos or "0.0"}\n')
+	file.write(f'\t\t\t\tout[i] = c{terminal_idx}\n')
 
 	file.write('\telse:\n')
 	file.write('\t\tfor i,n in enumerate(pos):\n')
 	file.write('\t\t\tif n < critN[0]: out[i] = 0\n')
 	for i,c in enumerate(stateID.covIntervals):
 		file.write(f'\t\t\telif n < critN[{i+1}]:\n')
-		file.write(f'\t\t\t\tif np.isnan(f{i}):\n')
+		file.write(f'\t\t\t\tif t{i} != tau[n]:\n')
+		file.write(f'\t\t\t\t\tt{i} = tau[n]\n')
+		file.write(f'\t\t\t\t\tif np.isnan(f{i}):\n')
 		for j in stateID.nascentAddCov[i]:
-			file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{j}]):fixed_states[{j}] = N{j}(G,vn,v,critTau,time,VI,DR)\n')
+			file.write(f'\t\t\t\t\t\tif np.isnan(fixed_states[{j}]):fixed_states[{j}] = N{j}(G,vn,v,critTau,time,VI,DR)\n')
 		for j in stateID.matureAddCov[i]:
-			file.write(f'\t\t\t\t\tif np.isnan(fixed_states[{j}]):fixed_states[{j}] = M{j}(v,d,VI,DR)*mature\n')
+			file.write(f'\t\t\t\t\t\tif np.isnan(fixed_states[{j}]):fixed_states[{j}] = M{j}(v,d,VI,DR)*mature\n')
 		fixed_state_idx = stateID.nascentAddCov[i]+stateID.matureAddCov[i]
 		if len(fixed_state_idx) == 0:
-			file.write(f'\t\t\t\t\tf{i} = 0\n')
+			file.write(f'\t\t\t\t\t\tf{i} = 0\n')
 		else:
-			file.write(f'\t\t\t\t\tf{i} = {'+'.join(f"fixed_states[{j}]" for j in fixed_state_idx)}\n')
+			file.write(f'\t\t\t\t\t\tf{i} = {'+'.join(f"fixed_states[{j}]" for j in fixed_state_idx)}\n')
 
-		pseudos = ''.join(f' + P{j}(G,vn,v,critTau,time,tau[n],VI,DR)' for j in stateID.pseudoCov[i])
-		file.write(f'\t\t\t\tout[i] = f{i}{pseudos}\n')
+		pseudos = ''.join(f' + P{j}(G,vn,v,critTau,time,t{i},VI,DR)' for j in stateID.pseudoCov[i])
+		file.write(f'\t\t\t\t\tc{i} = f{i}{pseudos}\n')
+		file.write(f'\t\t\t\tout[i] = c{i}\n')
 	file.write(f'\t\t\telse:\n')
-	pseudos = ' + '.join(f'P{j+n_pseudo}(G,vn,v,critTau,time,tau[n],VI,DR)' for j in range(len(Xsteady)))
-	file.write(f'\t\t\t\tout[i] = {pseudos}\n')
+	terminal_idx = len(stateID.covIntervals)
+	file.write(f'\t\t\t\tif t{terminal_idx} != tau[n]:\n')
+	file.write(f'\t\t\t\t\tt{terminal_idx} = tau[n]\n')
+	pseudos = ' + '.join(f'P{j+n_pseudo}(G,vn,v,critTau,time,t{terminal_idx},VI,DR)' for j in range(len(Xsteady)))
+	file.write(f'\t\t\t\t\tc{terminal_idx} = {pseudos or "0.0"}\n')
+	file.write(f'\t\t\t\tout[i] = c{terminal_idx}\n')
 	file.write('\treturn out')
 
 	file.close()
